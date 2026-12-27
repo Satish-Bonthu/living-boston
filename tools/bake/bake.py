@@ -462,6 +462,69 @@ def gable(c, z0, eave, ridge, hip, below=4.0):
     I += [4, 5, 8, 4, 8, 9, 6, 7, 9, 6, 9, 8, 5, 6, 8, 7, 4, 9]
     return V, np.array(I)
 
+# Opt-in, map-derived landmark parts. Match one Overture parent to each named OSM outline.
+# Only replace a parent when explicit, valid parts cover most of its mapped footprint.
+DETAIL = {}
+if BAKE.get('detailed_buildings'):
+    ptree = STRtree([p for p, _ in L.get('part', [])])
+    btree = STRtree(bg)
+    for g, _, _, nm, _, _, _ in OB:
+        if nm not in BAKE['detailed_buildings']: continue
+        hits = btree.query(g, predicate='intersects')
+        if not len(hits): continue
+        k = max(hits, key=lambda j: bg[j].intersection(g).area)
+        if bg[k].intersection(g).area < .6 * g.area: continue
+        parts = []
+        for j in ptree.query(g, predicate='intersects'):
+            p, t = L['part'][j]
+            if t.get('building:part') == 'no' or p.area < .45 or p.intersection(g).area < .7*p.area: continue
+            h = parse_num(t.get('height'))
+            lo = parse_num(t.get('min_height')) or 0.
+            if h is None or not lo < h <= 120: continue
+            parts.append((p, lo, h, t.get('roof:shape', 'flat'), parse_num(t.get('roof:height')) or 0.))
+        if parts and shapely.union_all([x[0] for x in parts]).intersection(g).area >= .78*g.area:
+            DETAIL[k] = (nm, g, parts)
+        elif nm == 'Perlan' and BAKE.get('perlan_stylized'):
+            # Six tanks and central dome, fitted to the mapped outline; heights and spacing artistic estimates.
+            c = g.centroid; a = min(g.bounds[2]-g.bounds[0], g.bounds[3]-g.bounds[1])
+            rad = a*.215; ring = a*.293
+            parts = [(shapely.Point(c.x+ring*math.cos(i*math.pi/3), c.y+ring*math.sin(i*math.pi/3)).buffer(rad, quad_segs=8), 0., 15., 'flat', 0.) for i in range(6)]
+            parts += [(c.buffer(a*.38, quad_segs=12), 14., 27., 'dome', 12.)]
+            DETAIL[k] = (nm, g, parts)
+        if k in DETAIL: log('detailed landmark', nm, len(DETAIL[k][2]), 'parts', 'max height', max(x[2] for x in DETAIL[k][2]))
+    # Educational wind model: equivalent-area circles from Overture footprints near the church.
+    obstacles=[]
+    for j,(x,n) in enumerate(cent):
+        if abs(x-777)<480 and abs(n+544)<480 and BAREA[j]>=50:
+            obstacles.append([round(float(x),1),round(float(-n),1),round(float(math.sqrt(BAREA[j]/math.pi)),1)])
+    json.dump({'center':[777,544],'radius':400,'obstacles':obstacles},open(f'{OUT}/physics.json','w'),separators=(',',':'))
+
+
+def cap_mesh(p, lo, eave, top, shape):
+    # Simplified roof cap following the mapped polygon. Gable for rectangular footprints;
+    # radial rings approximate dome or pyramidal roof. Walls retain the exact outline.
+    o = obb(p)
+    if shape == 'gabled' and o and p.area/o[3] >= .85:
+        return gable(o[0], lo, eave, top, 0., 0.)
+    if shape in ('dome', 'pyramidal', 'gabled', 'hipped') and top > eave and p.area > 1.:
+        v, t = extrude(p, lo, eave, 0.)
+        r = np.asarray(shapely.geometry.polygon.orient(p).exterior.coords)[:-1,:2]
+        c = np.array([p.centroid.x, p.centroid.y])
+        if not p.covers(shapely.Point(*c)): return extrude(p, lo, top, 0.)
+        rr = [r]; zz = [eave]
+        if shape == 'dome':
+            for a in np.linspace(0, math.pi/2, 7)[1:-1]:
+                rr.append(c+(r-c)*math.cos(a)); zz.append(eave+(top-eave)*math.sin(a))
+        rr.append(np.tile(c,(len(r),1))); zz.append(top)
+        V = np.concatenate([np.column_stack([q,np.full(len(r),z)]) for q,z in zip(rr,zz)])
+        I=[]; N=len(r)
+        for j in range(len(rr)-1):
+            for i in range(N):
+                a=j*N+i; b=j*N+(i+1)%N
+                I.extend([a,b,a+N,b,b+N,a+N])
+        return np.concatenate([v,V]),np.concatenate([t,np.array(I)+len(v)])
+    return extrude(p, lo, top, 0.)
+
 # Index OSM tree nodes & lamps by tile
 OSM_TREES = collections.defaultdict(list)
 for x, y, lt, ht in L.get('tree', []):
@@ -513,6 +576,26 @@ def building_tile(tx, ty):
         hgt, fl, minh, rs, sub, cls, parts, name, _ = rows[k]; g = bg[k]; x, n = cent[k]
         if BAREA[k] < 12: continue
         bld_geoms.append(g)
+        if k in DETAIL:
+            nm, outline, parts = DETAIL[k]
+            c = shapely.get_coordinates(outline)
+            base = float(height(c[:,0],c[:,1]).min())
+            rec(*outline.bounds, base, base+max(x[2] for x in parts), nm)
+            for foot, lo, hi, shape, rise in parts:
+                for p in polys(foot):
+                    if not p.is_valid or p.area < .4: continue
+                    sty_name, tint = landmark(nm) or ('stone',0)
+                    if nm == 'Perlan' and shape != 'dome': sty_name, tint = 'concrete', 9
+                    sty = STY[sty_name]; r = rnd01(p.centroid.x, p.centroid.y)
+                    z0, top = base+lo, base+hi
+                    eave = max(z0, top-rise) if rise > 0 else top
+                    v, t = cap_mesh(p, z0, eave, top, shape)
+                    B.add(v,z0,sty,r,t,top,ox,on,tint)
+                    # Preserve the silhouette at intermediate LOD, including tower and dome.
+                    if p.area >= 5:
+                        M.add(v,z0,sty,r,t,top,ox,on,tint)
+                        tall.append((v,z0,sty,r,t,top,p.area,tint))
+            continue
         osm_h, osm_fl, osm_nm, osm_ty = None, None, '', ''
         if OTREE is not None:
             hits = OTREE.query(g, predicate='intersects')

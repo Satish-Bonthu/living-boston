@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CITY } from '../../../shared/city.ts';
 import { COMMON_FRAG, COMMON_VERT, U } from './env.ts';
 
 const VERT = COMMON_VERT + /* glsl */ `
@@ -27,6 +28,7 @@ void main(){
   else if(st==7){ wall=pick(vec3(.70,.66,.58),vec3(.55,.31,.24),vec3(.64,.62,.58),vec3(.73,.70,.64),r); roof=pick(vec3(.40,.39,.38),vec3(.38,.46,.42),vec3(.45,.43,.41),vec3(.32,.33,.35),r2); fh=3.9; ww=3.; wf=.4; wfh=.56; }
   else if(st==8){ wall=vec3(.62,.60,.57); roof=vec3(.60,.585,.56); wf=0.; }
   else { wall=pick(vec3(.56,.55,.53),vec3(.64,.60,.55),vec3(.40,.38,.37),vec3(.58,.40,.31),r); roof=vec3(.52,.51,.49); fh=3.4; ww=2.1; wf=.6; wfh=.62; glass=.35; }
+  ${CITY.northernExperiences ? 'if(tint==0 && H<15. && (st==0||st==1||st==3)){ roof=pick(vec3(.36,.115,.08),vec3(.095,.24,.31),vec3(.15,.32,.20),vec3(.40,.41,.43),r2); roof=mix(roof,vec3(.66,.55,.27),step(.92,r3)); }' : ''}
   if(tint==2){ wall=vec3(.13,.21,.30); fh=3.8; ww=1.5; wf=.97; wfh=.9; glass=1.; }
   if(tint==9){ wall=vec3(.84,.84,.82); roof=vec3(.80,.80,.78); }
   wall=mix(vec3(dot(wall,vec3(.333))),wall,.92); wall*=.92+.18*r3;

@@ -197,12 +197,19 @@
         "Open-Meteo",
         "https://open-meteo.com/"
       ],
-      ". Individual live sources have their own terms and data freshness."
+      ". Individual live sources have their own terms and data freshness.",
+      " Scheduled buses: ",
+      [
+        "Based on data from ASHB",
+        "https://www.straeto.is/en/open-data"
+      ],
+      ". Timetable estimates, not GPS observations."
     ],
     "standing": "An independent, non-commercial creative experiment by Satish Bonthu, built on Living Boston. Not affiliated with the City of Reykjavík or any data provider. Not for navigation, safety or travel decisions.",
     "more": [
-      "Explore the city from the saved Places views. Icelandic weather, historic maps and cinematic experiences will be developed separately.",
-      "Live coverage depends on availability and permissions. Estimated and simulated features are not observations."
+      "Landmark geometry uses mapped OpenStreetMap building parts where sufficiently complete; Perlan’s tanks and dome are a fitted artistic reconstruction. Roof colours are stylized.",
+      "Northern Experiences offers seasonal lighting, simulated aurora, a guided flythrough and educational wind and acoustic models. Simulations are not measurements or forecasts.",
+      "Actual aircraft, ships and weather depend on available feeds. Strætó live bus positions require provider approval."
     ]
   },
   "units": "metric",
@@ -233,5 +240,6 @@
         50
       ]
     ]
-  }
+  },
+  "northernExperiences": true
 }

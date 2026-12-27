@@ -121,3 +121,45 @@ terms and are not guaranteed to return data in Iceland.
    observation from estimation and simulation.
 
 No public deployment is implied by this branch.
+
+## Phase 2 — Northern experiences
+
+The star-shaped **Northern experiences** button opens the new drawer:
+
+- Hallgrímskirkja and Harpa now use mapped OSM building parts, with source
+  heights and base offsets. Perlan's six tanks and dome are stylized, fitted to
+  its mapped outline. Low-rise roofs have an Iceland-inspired artistic palette.
+- Show scheduled Strætó buses (gold vehicles) using the included static GTFS
+  timetable. The interface always labels these as estimates, not GPS reports.
+  Actual aircraft, marine and weather feeds retain the existing source panel.
+  [Strætó real-time access requires approval](https://www.straeto.is/en/open-data).
+- Winter snow, summer midnight twilight and an artistic Northern Lights preview
+  use the local solar calendar; solar altitude remains physically calculated.
+- Guided six-stop flight and optional synthesized wind and surf ambience; move the camera
+  or use Stop flight to interrupt.
+- Physics lab: local 2D potential-flow vectors around circular footprint
+  equivalents, and ideal relative sound pressure contours. No CFD, turbulence,
+  3D obstacles, measurements, propagation barriers or validated noise model.
+
+For a native Windows installation, stop the running server with Ctrl+C and
+switch to the Phase 2 branch. Extract the new archive into a separate directory,
+then set TILES_DIR to that parent directory (the directory containing city) (or replace the
+existing city folder after backing it up). No WSL or local baking is required.
+The old archive lacks scheduled.json and physics.json and cannot show the new
+landmark geometry. The new timetable will stop displaying expired services;
+refresh the static GTFS and rebuild to obtain later schedule dates.
+
+The phase-2 tile archive name and checksum are in `tiles.env`. See
+[DATA_NOTICE.md](DATA_NOTICE.md) for attribution and limitations.
+
+### Verification, 27 December 2026
+
+- 64 tests passed; TypeScript and Vite production build succeeded.
+- A software-WebGL smoke test exercised the Northern experiences drawer,
+  aurora state, 41 scheduled bus estimates, wind vectors, acoustic contours,
+  and starting/stopping the tour. No JavaScript exception was reported; one
+  optional resource returned HTTP 404. GPU performance and audio remain to
+  be checked on a physical device.
+- A separate provider probe returned two aircraft records, nine harbour
+  vessel records (newest about 20 minutes old), and a modeled weather sample.
+  AISStream and AISHub require credentials; availability is not guaranteed.

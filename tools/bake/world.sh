@@ -23,5 +23,10 @@ i=0; cfg gtfs | while read -r u; do [ -n "$u" ] || continue; get "$u" "$G/misc/g
 "$PY" $B/bake.py "$G" "$OUT"
 "$PY" $B/shore.py "$G" "$OUT"
 "$PY" $B/shapes.py "$G" "$OUT"
+SCHEDULE=$(cfg scheduled_gtfs)
+if [ -n "$SCHEDULE" ]; then
+  get "$SCHEDULE" "$G/misc/scheduled_gtfs.zip"
+  "$PY" $B/scheduled_transit.py "$G/misc/scheduled_gtfs.zip" "$OUT/scheduled.json"
+fi
 "$PY" $B/codec.py "$OUT"
 echo "$CITY baked into $OUT"

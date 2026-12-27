@@ -12,7 +12,7 @@
     [
       "Hallgrímskirkja",
       "stone",
-      0
+      9
     ],
     [
       "Harpa",
@@ -29,5 +29,12 @@
       "structure",
       9
     ]
-  ]
+  ],
+  "detailed_buildings": [
+    "Hallgrímskirkja",
+    "Harpa",
+    "Perlan"
+  ],
+  "perlan_stylized": true,
+  "scheduled_gtfs": "https://opendata.straeto.is/data/gtfs/gtfs.zip"
 }

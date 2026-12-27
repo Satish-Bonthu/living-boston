@@ -18,8 +18,25 @@ This archive contains processed 3D geometry, not a survey-grade 3D model.
 Derived attributes, materials, vegetation and height estimates may be stylized.
 Built with the Living Boston engine by Philip Anderson (MIT), original project
 https://github.com/RealMithrandir/living-boston. Reykjavík city configuration by
-Satish Bonthu, https://github.com/Satish-Bonthu/living-boston/tree/reykjavik/phase-1.
+Satish Bonthu, https://github.com/Satish-Bonthu/living-boston/tree/reykjavik/phase-2.
 
 Reproduction: from the branch above, run `CITY=reykjavik npm run bake`
 with the upstream Python dependencies and public data access. Source versions
 may change in a later bake. Do not use for navigation or safety decisions.
+
+## Phase 2 additions
+
+- Named building parts for Hallgrímskirkja and Harpa are from the same
+  OpenStreetMap extract. Part roofs are simplified, and invalid or missing
+  heights are not rendered as surveyed geometry. Perlan is an artistic fitted
+  reconstruction based on the mapped outline and its six tanks and dome
+  (https://perlan.is/about-perlan), with estimated dimensions.
+- `physics.json`: circular equivalents of Overture building footprints
+  for a local educational potential-flow experiment (ODbL).
+- `scheduled.json`: **Based on data from ASHB** — static Strætó GTFS from
+  https://opendata.straeto.is/data/gtfs/gtfs.zip, retrieved 27 December 2026,
+  under the [ASHB open-data terms](https://www.straeto.is/en/open-data).
+  The timetable calendar spans 17 December 2026–14 March 2027, subject to
+  individual service calendars and exceptions. The derived estimates are
+  not live vehicle locations. No official endorsement is implied.
+  This dataset retains the ASHB licence separately from the map database.

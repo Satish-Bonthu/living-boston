@@ -46,3 +46,9 @@ input[type=search]{width:100%;padding:8px 0;border-bottom:1px solid var(--line);
 /* the city's email signup, in About and under the last stop of a tour */
 .nl{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}.nl label{display:block;font-size:12.500px;margin-bottom:8px}.nl div{display:flex;gap:8px}.nl input[type=email]{flex:1;min-width:0;padding:6px 9px;border:1px solid #f2eee540;border-radius:7px;background:#0b0e1299;font-size:13px}.nl input[type=email]:focus{border-color:var(--acc)}.nl input[type=submit]{flex:none;background:var(--acc);color:#1b1712;padding:6px 14px;border-radius:7px;font-weight:600;cursor:pointer}.nl .quiet{font-size:11.500px;padding:7px 0 0}.nl .quiet a{color:inherit;text-decoration:underline;text-decoration-color:#f2eee540}.credits.end{margin-top:14px}
 @media(max-width:760px){.nl input[type=email]{font-size:16px}body:has(#tourbar) .panel{padding-bottom:240px}}
+
+/* Reykjavík opt-in experience drawer and persistent simulation labels. */
+.north-hud{position:absolute;left:16px;bottom:65px;max-width:min(420px,calc(100vw - 32px));background:var(--bg);padding:10px 14px;border-radius:11px;z-index:4;pointer-events:auto;font-size:12px;color:var(--ink)}
+.north-hud p{margin:4px 0}.north-hud button{margin-top:6px;margin-right:12px;color:var(--acc)}
+.north-range{display:grid;grid-template-columns:1fr auto;gap:5px;align-items:center;margin:10px 0;font-size:12px}.north-range input{grid-column:1/-1;width:100%}.north-scale{display:grid;grid-template-columns:repeat(2,1fr);gap:5px;color:#ffbd75;font-size:12px}
+@media(max-width:760px){.north-hud{bottom:100px;max-width:calc(100vw - 32px);font-size:11px}.north-hud p{margin:2px 0}}

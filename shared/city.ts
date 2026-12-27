@@ -48,6 +48,8 @@ export interface City {
    * when this is left out. "south" is the same calendar six months on. "evergreen" has no seasons: trees stay in leaf and
    * grass stays green.
    */
+  /** Optional Reykjavík seasonal, cinematic and educational experiences. */
+  northernExperiences?: boolean;
   seasons?: 'north' | 'south' | 'evergreen';
   /** how numbers and times are written: "us" (the default) is °F, mph, feet and a 12-hour clock with the month first;
    * "metric" is °C, km/h, metres and a 24-hour clock with the day first. The words stay English either way. */
