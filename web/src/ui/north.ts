@@ -74,7 +74,7 @@ export class NorthernExperiences {
   }
   setPreset(p:Preset) {
     this.preset=p;this.clock.preview=p==='winter'?'snow':p==='summer'?'summer':p==='aurora'?'aurora':null;
-    this.clock.setSeasonal(p==='actual'?null:P[p]());U.uAurora.value=p==='aurora'?1:0;
+    this.clock.setSeasonal(p==='actual'?null:P[p]());U.uAurora.value=p==='aurora'?1:0; this.en.rig.cam.fov=p==='aurora'?56:20; this.en.rig.cam.updateProjectionMatrix();
     if(p==='aurora')this.en.rig.flyTo({x:500,z:200,dist:3000,az:0,tilt:12},3);
     this.status();
   }
@@ -135,7 +135,11 @@ export class NorthernExperiences {
     for(const r of [10,20,40,80,160,320])for(let i=0;i<96;i++)for(const k of [i,i+1]){const a=k*Math.PI/48,x=cx+r*Math.cos(a),z=cz+r*Math.sin(a);p.push(x,this.en.city.height(x,z)+8,z);}
     this.replaceLine(this.acoustic,p);
   }
-  private tick(_dt:number,t:number){
+  private tick(dt:number,t:number){
+    // The miniature's usual 20° lens cannot see above the horizon at its minimum tilt.
+    // A wide sky lens reveals the auroral curtains and restores the original lens on exit.
+    const cam=this.en.rig.cam, target=U.uAurora.value>0?56:20;
+    if(Math.abs(cam.fov-target)>.05){cam.fov+=(target-cam.fov)*(1-Math.exp(-dt*3));cam.updateProjectionMatrix();}
     if(this.playing&&t>=this.next){if(this.shot>=scenes.length){this.playing=false;this.status();}else{const [,p]=scenes[this.shot++];this.en.rig.flyTo(p,6);this.next=t+12000;this.status();}}
     if(this.busesOn&&t-this.lastBus>1000){this.lastBus=t;this.updateBuses();}
   }

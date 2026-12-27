@@ -157,8 +157,8 @@ The phase-2 tile archive name and checksum are in `tiles.env`. See
 - 64 tests passed; TypeScript and Vite production build succeeded.
 - A software-WebGL smoke test exercised the Northern experiences drawer,
   aurora state, 41 scheduled bus estimates, wind vectors, acoustic contours,
-  and starting/stopping the tour. No JavaScript exception was reported; one
-  optional resource returned HTTP 404. GPU performance and audio remain to
+  and starting/stopping the tour. No JavaScript exception was reported; optional, intentionally absent historical/future/tour/overlay manifests
+  returned HTTP 404. GPU performance and audio remain to
   be checked on a physical device.
 - A separate provider probe returned two aircraft records, nine harbour
   vessel records (newest about 20 minutes old), and a modeled weather sample.
