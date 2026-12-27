@@ -3,6 +3,18 @@
  */
 export type District = {id:string;label:string;x0:number;z0:number;n:number;step:number;building:number[];ground:number[]};
 export type WindBasis = {eastX:Float32Array;eastZ:Float32Array;southX:Float32Array;southZ:Float32Array;iterations:number;residual:number;converged:boolean};
+/** Reject wrong-version, malformed or missing city physics data before any calculation. */
+export function parsePhysicsGrid(value:unknown):District[]{
+  const data=value as {v?:number;districts?:unknown[]}|null;
+  if(data?.v!==2||!Array.isArray(data.districts)||!data.districts.length)throw new Error('Phase 3 physics data required (grid version 2).');
+  const ids=new Set<string>();
+  for(const input of data.districts){
+    const d=input as District|null;
+    if(!d||typeof d.id!=='string'||!d.id||ids.has(d.id)||typeof d.label!=='string'||!Number.isInteger(d.n)||d.n<3||d.n>301||!Number.isFinite(d.step)||d.step<=0||!Number.isFinite(d.x0)||!Number.isFinite(d.z0)||!Array.isArray(d.building)||!Array.isArray(d.ground)||d.building.length!==d.n*d.n||d.ground.length!==d.n*d.n||!d.building.every(v=>Number.isFinite(v)&&v>=0)||!d.ground.every(Number.isFinite)||!d.building.some(v=>v===0))throw new Error('Invalid physics study grid.');
+    ids.add(d.id);
+  }
+  return data.districts as District[];
+}
 export const solid=(d:District,i:number)=>d.building[i]>0;
 export function cellAt(d:District,x:number,z:number){const i=Math.round((x-d.x0)/d.step),j=Math.round((z-d.z0)/d.step);return i>=0&&j>=0&&i<d.n&&j<d.n?j*d.n+i:-1;}
 export function cellPosition(d:District,k:number){return {x:d.x0+(k%d.n)*d.step,z:d.z0+Math.floor(k/d.n)*d.step};}

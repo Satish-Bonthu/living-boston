@@ -1,12 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import { ownerMasked, buildingUse } from '../../../web/src/engine/building-use.ts';
-import { acousticField, cellAt, nearestOpen, solveWindBasis, windComponents, type District } from '../../../web/src/engine/urban-physics.ts';
+import { acousticField, cellAt, nearestOpen, parsePhysicsGrid, solveWindBasis, windComponents, type District } from '../../../web/src/engine/urban-physics.ts';
 const grid=(n=21):District=>({id:'synthetic',label:'Test',x0:0,z0:0,n,step:5,building:new Array(n*n).fill(0),ground:new Array(n*n).fill(0)});
 describe('Phase 3 city models',()=>{
   it('masks entire far buildings by original ownership, including a boundary-crossing facade',()=>{
     expect(ownerMasked(1,1)).toBe(true);expect(ownerMasked(2,1)).toBe(false);
     expect(ownerMasked(16,32768)).toBe(true);expect(ownerMasked(0,65535)).toBe(false);
     expect(buildingUse(0).name).toContain('Unknown');
+  });
+  it('validates the actual physics dataset contract and rejects a Phase 2 or malformed grid',()=>{
+    const d=grid();
+    expect(parsePhysicsGrid({v:2,districts:[d]})).toEqual([d]);
+    expect(()=>parsePhysicsGrid({v:1,districts:[d]})).toThrow('Phase 3');
+    expect(()=>parsePhysicsGrid({v:2,districts:[{...d,ground:[]}]})).toThrow('Invalid');
+    expect(()=>parsePhysicsGrid({v:2,districts:[{...d,building:d.building.map(()=>8)}]})).toThrow('Invalid');
   });
   it('recovers uniform meteorological inflow exactly on the empty grid',()=>{
     const d=grid(),b=solveWindBasis(d),w=windComponents(b,270,8),k=cellAt(d,50,50);

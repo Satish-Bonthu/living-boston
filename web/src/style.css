@@ -62,3 +62,9 @@ input[type=search]{width:100%;padding:8px 0;border-bottom:1px solid var(--line);
 .phys-select{color:var(--ink);background:#222e3a;border:1px solid #ffffff23;border-radius:8px;padding:8px;width:100%;margin:6px 0 10px}.phys-select-label{display:block;font-size:12px}.phys-check{display:flex;align-items:center;gap:8px;margin:9px 0;font-size:12px}.phys-check input{accent-color:var(--acc)}
 .physics-ramp{height:10px;border-radius:5px;margin:9px 0 4px}.physics-ticks{display:flex;justify-content:space-between;font-size:11px;margin-bottom:9px}.physics-readout,.phys-readout{font-size:12px;font-variant-numeric:tabular-nums;color:var(--acc);margin:6px 0}
 @media(max-width:760px){.city-legend{top:94px;max-width:190px;padding:8px;max-height:35vh;overflow-y:auto;font-size:10px}.physics-hud{bottom:125px;max-width:230px;padding:9px}.legend-items{gap:3px}.rail{flex-wrap:wrap;max-width:calc(100vw - 24px)}}
+
+/* Independent plan view and loading feedback for the local physics simulations. */
+.physics-preview{border:1px solid #ffffff24;padding:5px;border-radius:8px;background:#111c26;margin:10px 0}
+.physics-plan{display:block;width:100%;height:auto;aspect-ratio:1;cursor:crosshair;image-rendering:auto;border-radius:4px}
+.physics-preview figcaption{font-size:10.5px;color:var(--dim);padding:5px 3px 1px}
+.physics-error{color:#ffb38b;font-size:12px;line-height:1.4;margin:6px 0}

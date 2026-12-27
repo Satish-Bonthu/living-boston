@@ -216,3 +216,19 @@ the numerical residual tolerance (0.001 grid units), and 69 tests plus
 the production build passed. Convergence confirms the discretized solver,
 not agreement with real measurements. Exact survey fidelity and performance
 on a user's physical GPU remain unverified.
+
+### Physics Lab troubleshooting update
+
+Opening Physics Lab now automatically solves the first wind study area and
+centres the city camera. The live north-up 2D plan view uses the same numerical
+field as the 3D overlay, and supports point probes even when the 3D view is
+occluded. Use Centre on study area to restore the view after moving the camera.
+If the Web Worker fails, the same solver is run on the main thread; loading,
+solver and display errors are reported. Retry loading physics data after
+correcting a missing or incompatible archive.
+
+The Phase 3 tile archive is unchanged. The lab requires version 2 of
+`city/physics.json`, with four study grids. In development, check
+http://localhost:5173/city/physics.json if the data is unavailable. Ensure
+TILES_DIR points to the parent of the extracted city directory, then restart
+both development processes. No new dependencies.
