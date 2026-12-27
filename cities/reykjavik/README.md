@@ -322,3 +322,23 @@ are used for geometric solar position. No accuracy against real observations
 or field measurements has yet been established. The next technical step is
 to benchmark a genuine external 3D CFD dataset, then assess reference-height
 and climate transfer assumptions before any formal wind-comfort application.
+
+### Phase 5 — architectural daylight and visual studies
+
+Reykjavík opens in the **Daylight model** with fixed illustrative sun,
+muted roof materials, crisp silhouettes and calmer water. The appearance
+switch beneath the city title (or within Building use) restores the
+**Live atmosphere**; live data collection is unchanged. Seasonal and time
+previews also restore live-atmosphere rendering. Roof and facade colours
+are illustrative, not surveyed materials.
+
+Physics Studio automatically uses a neutral fixed-light scene while a
+field is active. Choose **3D** or **Plan** for the view, change the
+colour range as before, and switch **Off** to return to the selected
+city appearance. Colour interpolation is for display only: solid cells,
+grid spacing, probes, computed values and exported data are unchanged.
+Velocity arrows and tracers are opt-in to keep the scalar field legible.
+Phase 5 uses the same Phase 3 city archive; no new dependencies or tiles
+are required. Coarse mapped heights, simplified footprints and 8 m
+receiver cells remain limitations. Higher graphics quality improves
+raster fidelity, not the underlying geographical or simulation data.

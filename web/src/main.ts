@@ -38,7 +38,7 @@ const pref = (k: string, d: any) => { try { return JSON.parse(localStorage.getIt
 const canvas = document.getElementById('city') as HTMLCanvasElement;
 let en!: Engine;
 try { en = new Engine(canvas, !!sess('force')); } catch (e) { fallback(e instanceof SoftwareOnly ? 'This browser is drawing without a graphics card, so the live city would crawl. Here is a short film of it.' : 'The live city needs WebGL 2, which this browser does not offer. Here is a short film of it.', e instanceof SoftwareOnly); }
-en.city.detail=pref('sharp',!!CITY.northernExperiences); en.setQuality(sess('lost') ? 'mini' : pref('quality', 'auto')); en.post.dof = pref('dof', !CITY.northernExperiences) ? 1 : 0; if(en.city.detail&&CITY.northernExperiences) en.post.dof=0; U.uPlain.value = pref('plain', false) ? 1 : 0;
+en.setAppearance(CITY.northernExperiences&&pref('appearance','model')==='model'?'model':'live',false); en.city.detail=pref('sharp',!!CITY.northernExperiences); en.setQuality(sess('lost') ? 'mini' : pref('quality', 'auto')); en.post.dof = pref('dof', !CITY.northernExperiences) ? 1 : 0; if(en.city.detail&&CITY.northernExperiences) en.post.dof=0; U.uPlain.value = pref('plain', false) ? 1 : 0;
 // first view: the city's own choice, with a wider one for a phone if it gives one
 const OPENING = isPhone() ? CITY.view.openPhone ?? CITY.view.open : CITY.view.open, OPEN_FROM = { dist: OPENING.dist * 1.22, az: OPENING.az - 16, tilt: OPENING.tilt + 5 };
 // shareable camera in the URL hash

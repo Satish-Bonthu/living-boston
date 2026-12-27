@@ -20,6 +20,13 @@ void main(){
   vec2 sl=slope(vW.xz,uTime*.012)*chop*(.25+.75*fade)*1.7; vec3 N=normalize(vec3(-sl.x,1.,-sl.y));
   float sd=uInland>.5?.12:texture(uShore,(vW.xz-uShoreBox.xy)/uShoreBox.zw).r;
 
+  if(uStudioLook>.5){
+    vec3 coast=vec3(.16,.33,.38),deep=vec3(.060,.17,.23);
+    if(uStudioLook>1.5){coast=vec3(.36,.49,.53);deep=vec3(.24,.35,.40);}
+    vec3 c=mix(coast,deep,smoothstep(0.,.42,sd));
+    c=mix(c,vec3(.42,.55,.59),pow(1.-max(V.y,0.),5.)*.30);
+    gl_FragColor=vec4(modelFog(c,vW,cameraPosition),1.);return;
+  }
   // body: green-grey in the shallows, deepening to a cold Atlantic blue
   vec3 wc=mix(vec3(.100,.200,.205),vec3(.040,.118,.150),smoothstep(0.,.13,sd)); wc=mix(wc,vec3(.020,.066,.104),smoothstep(.2,1.,sd));
   wc*=.94+.12*noise(vW.xz*.0006+uCloudOff*.3);

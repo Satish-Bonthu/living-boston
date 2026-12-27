@@ -69,7 +69,7 @@ export class NorthernExperiences {
     this.hud.replaceChildren(...lines.map(s=>h('p',{},s))); if(this.playing)this.hud.append(h('button',{onclick:()=>this.stop()},'Stop flight')); if(this.sound.context)this.hud.append(h('button',{onclick:()=>{this.sound.stop();this.status();}},'Mute ambience')); 
   }
   setPreset(p:Preset) {
-    this.preset=p;this.clock.preview=p==='winter'?'snow':p==='summer'?'summer':p==='aurora'?'aurora':null;
+    this.en.setAppearance('live',false);this.preset=p;this.clock.preview=p==='winter'?'snow':p==='summer'?'summer':p==='aurora'?'aurora':null;
     this.clock.setSeasonal(p==='actual'?null:P[p]());U.uAurora.value=p==='aurora'?1:0; this.en.rig.cam.fov=p==='aurora'?56:this.en.city.detail?28:20; this.en.rig.cam.updateProjectionMatrix();
     if(p==='aurora')this.en.rig.flyTo({x:500,z:200,dist:3000,az:0,tilt:12},3);
     this.status();

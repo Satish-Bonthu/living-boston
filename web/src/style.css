@@ -108,3 +108,48 @@ input[type=search]{width:100%;padding:8px 0;border-bottom:1px solid var(--line);
 .physics-inline-select select{width:110px;margin:4px 0 5px}
 .wind-rose{width:100%;max-width:240px;height:auto;display:block;margin:2px auto}
 .physics-rose>small{display:block;margin:4px 0;line-height:1.35}
+
+/* Fixed-light model and technical study. The original live mode remains unchanged. */
+.mast .model-caption,.mast .study-caption{display:none}
+body[data-city-look="model"] .mast .model-caption,body[data-city-look="analysis"] .mast .study-caption{display:block;font-size:11px;font-weight:600;letter-spacing:.025em;margin-top:5px;color:#eaf3f5}
+body[data-city-look="analysis"] .city-legend,body[data-city-look="analysis"] .feedbox,body[data-city-look="analysis"] .labels{display:none}
+body[data-city-look="model"] .lb.st{display:none}
+body[data-city-look="analysis"]:has(.d-physics:not([hidden])) .physics-hud{display:none}
+body[data-city-look="model"] .mast:before,body[data-city-look="analysis"] .mast:before{background:radial-gradient(closest-side,#122a35b5,#122a3500)}
+/* An engineering instrument, not another dark overlay. */
+.d-physics{--ink:#23353e;--dim:#526773;--faint:#71828b;--line:#d7e0e2;--acc:#166b73;--bg:#f8faf9;color:var(--ink);background:#f8faf9f7;border:1px solid #ffffff80;box-shadow:0 8px 40px #172c3d30;scrollbar-color:#b4c6c8 transparent;padding:17px}
+.d-physics .physics-studio-head{border-color:#dce5e5;margin-bottom:10px;padding-bottom:10px}
+.d-physics .physics-studio-head h2{font:500 27px/1.1 var(--serif);letter-spacing:-.025em;color:#152f3a}
+.d-physics .physics-tabs{background:#e8efed;border:1px solid #dce5e4;border-radius:8px}
+.d-physics .physics-tabs button{color:#38505b;font-weight:500;font-size:11.5px}
+.d-physics .physics-tabs button:hover{background:#d7e3e1}
+.d-physics .physics-tabs button.on{background:#173e49;color:#fff;box-shadow:0 1px 3px #294e4933}
+.d-physics .phys-select,.d-physics input[type=date]{background:#fff;color:#243b46;border:1px solid #cbd9db;border-radius:6px}
+.d-physics .phys-select option{background:#fff;color:#243b46}
+.d-physics .chips button{background:#e7eeed;color:#304d58;border:1px solid #dce5e4;border-radius:5px;font-size:11px}
+.d-physics .chips button.on{background:#173e49;color:#fff;border-color:#173e49}
+.d-physics .physics-actions{gap:4px}
+.d-physics .phys-readout{color:#166b73;line-height:1.35;font-weight:500}
+.d-physics .quiet,.d-physics .dh,.d-physics .phys-select-label,.d-physics .north-range{color:#526773}
+.d-physics .dh h2{color:#263e49}
+.d-physics .north-range input[type=range],.d-physics input[type=checkbox]{accent-color:#166b73}
+.d-physics .physics-preview{border:1px solid #d6e1e0;background:#fff;padding:10px;border-radius:8px}
+.d-physics .physics-preview .physics-plan{max-width:244px;border-radius:3px}
+.d-physics .physics-preview.expanded .physics-plan{max-width:100%}
+.d-physics .physics-plot-heading{color:#203c47;padding-bottom:8px}
+.d-physics .physics-plot-heading small,.d-physics .physics-plan-legend .physics-ticks,.d-physics .physics-preview figcaption{color:#647783}
+.d-physics .physics-expand{color:#166b73;border-color:#b9d1d1;background:#f5f9f8}
+.d-physics .physics-ramp{height:12px;border-radius:2px}
+.d-physics .physics-metrics div{background:#f0f5f4;border:1px solid #d9e4e2;border-radius:6px;}
+.d-physics .physics-metrics small{color:#647783}.d-physics .physics-metrics b{color:#1b4e59;font-size:15px}
+.d-physics .physics-rose{background:#20343f;border-color:#20343f;color:#f0f7f7}
+.d-physics .physics-upload{color:#166b73;border-color:#9cbdbf}
+.d-physics .physics-error{color:#a24028}
+@media(max-width:760px){.d-physics{padding:12px}.d-physics .physics-studio-head h2{font-size:23px}.d-physics .physics-preview .physics-plan{max-width:180px}.d-physics .physics-preview.expanded .physics-plan{max-width:100%}}
+.look-switch{margin-top:7px;display:none;pointer-events:auto}
+.look-switch button{display:none;border:1px solid #ffffff66;border-radius:5px;padding:4px 8px;background:#142a35c9;color:#f3f8f8;font-size:10.5px;letter-spacing:.01em;text-shadow:none;pointer-events:auto}
+body[data-city-look="model"] .look-switch,body[data-city-look="live"] .look-switch,body[data-city-look="model"] .look-to-live,body[data-city-look="live"] .look-to-model{display:block}
+.look-switch button:hover{background:#173e49}
+.d-physics .physics-plan-legend{padding:9px 10px 6px;border:1px solid #d6e1e0;background:#fff;border-radius:7px;margin-top:8px}
+.physics-legend-title{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:12px}
+.physics-legend-title small{font-size:10px;color:#647783;font-weight:400}

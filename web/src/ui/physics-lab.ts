@@ -8,8 +8,8 @@ import {acousticField,cellAt,cellPosition,nearestOpen,parsePhysicsGrid,solid,sol
 import {cfdComponents,exposureField,fieldStats,makeHorizon,parseCFD,parseClimate,solarField,windRose,type CFDData,type Climate,type SolarHorizon,type SolarMode} from '../engine/urban-analysis.ts';
 import {toLat,toLon} from '../../../shared/geo.ts';
 type Mode='off'|'wind'|'sound'|'exposure'|'solar'|'cfd';
-const windColors=['#203b82','#2877ca','#2bd0d0','#9be06a','#f9ca46','#f05b4c'];
-const exposureColors=['#263f76','#2b91b5','#4ad1b6','#efd371','#db743d','#b72045'];
+const windColors=['#223a72','#22598a','#168b9b','#65bca0','#dfd17b','#f5bc57'];
+const exposureColors=['#233763','#2f668e','#409b9b','#a6ca8e','#f0d386','#d47a45','#9b354d'];
 const solarColors=['#181b46','#4c4489','#4676b4','#6bc4c0','#f4d575','#ff9d4d'];
 const soundColors=['#263774','#4269c6','#24c0b9','#a5db69','#ffcf55','#ed5147'];
 const ramp=(colors:string[],v:number)=>{const f=Math.min(1,Math.max(0,v))*(colors.length-1),i=Math.min(colors.length-2,Math.floor(f));return new THREE.Color(colors[i]).lerp(new THREE.Color(colors[i+1]),f-i);};
@@ -18,11 +18,11 @@ const ramp=(colors:string[],v:number)=>{const f=Math.min(1,Math.max(0,v))*(color
 export class PhysicsLab{
   mode:Mode='off';districts:District[]=[];district:District|null=null;private loading:Promise<boolean>|null=null;private opened=false;private dataError='';private status='';private fallback=false;private probe=-1;
   private source=-1;private from=225;private speed=8;private frequency=500;private reference=85;private sourceHeight=2;private receiverHeight=1.5;private screening=true;
-  private opacity=.88;private vectors=true;private tracers=true;private arm:'probe'|'source'|null=null;private notice='';private reading='';private loadingBasis=false;private token=0;
+  private opacity=.96;private vectors=false;private tracers=false;private planView=false;private arm:'probe'|'source'|null=null;private notice='';private reading='';private loadingBasis=false;private token=0;
   private climate:Climate|null=null;private exposureThreshold=8;private exposureScale=20;private horizons=new Map<string,SolarHorizon>();private sunMode:SolarMode='day';private roof=false;private sunDate=new Date().getUTCFullYear()+'-06-21';private sunHour=13;private solarMax=24;private solarInfo='';private imported=new Map<string,CFDData>();private cfdIndex=0;private cfdField:ReturnType<typeof cfdComponents>|null=null;
   private field:Float32Array|null=null;private fieldLo=0;private fieldHi=1;private colors=windColors;private units='m/s';private plotTitle='Wind speed';private metrics=h('div',{class:'physics-metrics'});private planLegend=h('div',{class:'physics-plan-legend'});private origin='';private planExpanded=false;
   private basis=new Map<string,WindBasis>();private currentWind:ReturnType<typeof windComponents>|null=null;private currentSound:AcousticField|null=null;
-  private surface=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
+  private surface=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.96,side:THREE.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
   private arrows=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xebfaff,transparent:true,opacity:.94,depthWrite:false}));
   private trails=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.86,depthWrite:false}));
   private sourceMark=new THREE.Mesh(new THREE.SphereGeometry(4,12,8),new THREE.MeshBasicMaterial({color:0xffe49c,depthTest:false}));
@@ -61,14 +61,14 @@ export class PhysicsLab{
     const dist=Math.max(1000,d.n*d.step*1.20/(2*Math.tan(fov*Math.PI/360)*ratio));
     const shift=drawer>0?dist*Math.tan(fov*Math.PI/360)*drawer/h:0;
     this.en.rig.follow=null;this.en.rig.drift=0;
-    this.en.rig.snap({x:centre.x+shift,z:centre.z,dist,az:0,tilt:84});
+    this.en.rig.snap({x:centre.x+shift,z:centre.z,dist,az:0,tilt:this.planView?84:65});
   }
   private selectDistrict(d:District,fly=true){
     this.district=d;this.cfdIndex=0;const c=cellPosition(d,Math.floor(d.n*d.n/2));this.source=nearestOpen(d,c.x,c.z);this.reading='';this.probe=-1;this.probeMark.visible=false;this.arm=null;this.particles=[];
     if(fly){this.centre();if(this.mode!=='off')void this.calculate();}
   }
   async setMode(mode:Mode){
-    const id=++this.token;this.mode=mode;this.field=null;this.arm=null;this.reading='';this.probe=-1;this.probeMark.visible=false;this.surface.visible=false;this.arrows.visible=false;this.trails.visible=false;this.sourceMark.visible=false;this.notice='';this.status='';this.loadingBasis=false;
+    const id=++this.token;this.mode=mode;this.en.setAnalysisLook(mode!=='off');this.field=null;this.arm=null;this.reading='';this.probe=-1;this.probeMark.visible=false;this.surface.visible=false;this.arrows.visible=false;this.trails.visible=false;this.sourceMark.visible=false;this.notice='';this.status='';this.loadingBasis=false;
     if(mode==='off'){this.refreshHud();this.refreshPanel();return;}
     this.status='Preparing simulation…';this.refreshHud();this.refreshPanel();
     if(!await this.ensure()||id!==this.token||this.mode!==mode||!this.district){this.refreshPanel();this.refreshHud();return;}
@@ -185,16 +185,29 @@ export class PhysicsLab{
     if(!this.field)return;const a=fieldStats(this.field),unit=this.units==='sun'?'':this.units;
     const format=(v:number)=>this.units==='sun'?(v*100).toFixed(0)+'%':v.toFixed(this.units==='h'&&this.sunMode==='year'?0:1)+(unit==='%'?'%':' '+unit);
     this.metrics.replaceChildren(...[['Mean',format(a.mean)],['P95',format(a.p95)],['Max',format(a.max)]].map(([label,value])=>h('div',{},h('small',{},label),h('b',{},value))));
-    this.planLegend.replaceChildren(h('div',{class:'physics-ramp',style:'background:linear-gradient(90deg,'+this.colors.join(',')+')'}),h('div',{class:'physics-ticks'},h('span',{},this.units==='sun'?'Shade':this.fieldLo.toFixed(0)),h('span',{},this.units==='sun'?'Direct sun':this.fieldHi.toFixed(0)+(this.field&&this.field.some(v=>v>this.fieldHi)?'+':'')+' '+this.units)));
+    this.planLegend.replaceChildren(h('div',{class:'physics-legend-title'},h('strong',{},this.plotTitle),h('small',{},this.district!.step+' m grid')),h('div',{class:'physics-ramp',style:'background:linear-gradient(90deg,'+this.colors.join(',')+')'}),h('div',{class:'physics-ticks'},h('span',{},this.units==='sun'?'Shade':this.fieldLo.toFixed(0)),h('span',{},this.units==='sun'?'Direct sun':this.fieldHi.toFixed(0)+(this.field&&this.field.some(v=>v>this.fieldHi)?'+':'')+' '+this.units)));
   }
   private paintPlan(){
     const d=this.district,ctx=this.plan.getContext('2d');if(!d||!ctx)return;
     const w=this.plan.width,h=this.plan.height,dx=w/d.n,dy=h/d.n;
     const field=this.field;
-    ctx.fillStyle='#18232e';ctx.fillRect(0,0,w,h);if(!field||!this.surface.visible)return;
+    ctx.fillStyle='#dfe4e3';ctx.fillRect(0,0,w,h);if(!field||!this.surface.visible)return;
     const colors=this.colors,lo=this.fieldLo,hi=this.fieldHi;
-    const palette=Array.from({length:256},(_,i)=>'#'+ramp(colors,i/255).getHexString());
-    for(let k=0;k<field.length;k++){const v=field[k];if(!Number.isFinite(v))continue;ctx.fillStyle=palette[Math.max(0,Math.min(255,Math.round(255*(v-lo)/(hi-lo))))];ctx.fillRect(Math.floor(k%d.n*dx),Math.floor(Math.floor(k/d.n)*dy),Math.ceil(dx),Math.ceil(dy));}
+    const palette=Array.from({length:256},(_,i)=>ramp(colors,i/255).getHex());
+    // Mask-aware bilinear display. Keep the cell's solid/open topology and exact probe samples.
+    const im=ctx.createImageData(w,h),p=im.data,n=d.n,continuous=this.mode!=='solar'||this.sunMode!=='instant';
+    for(let py=0;py<h;py++)for(let px=0;px<w;px++){
+      const x=(px+.5)/dx,y=(py+.5)/dy,k=Math.min(n-1,Math.floor(y))*n+Math.min(n-1,Math.floor(x));let v=field[k],color=0xdfe4e3;
+      if(Number.isFinite(v)){
+        if(continuous){const gx=x-.5,gy=y-.5,ix=Math.floor(gx),iy=Math.floor(gy);let sum=0,weight=0;
+          for(let j=0;j<=1;j++)for(let i=0;i<=1;i++){const a=ix+i,b=iy+j;if(a<0||a>=n||b<0||b>=n)continue;const q=field[b*n+a],wt=(1-Math.abs(gx-a))*(1-Math.abs(gy-b));if(Number.isFinite(q)){sum+=q*wt;weight+=wt;}}
+          if(weight>0)v=sum/weight;
+        }
+        color=palette[Math.max(0,Math.min(255,Math.round(255*(v-lo)/(hi-lo))))];
+      }
+      const j=(py*w+px)*4;p[j]=color>>16;p[j+1]=(color>>8)&255;p[j+2]=color&255;p[j+3]=255;
+    }
+    ctx.putImageData(im,0,0);
     if(this.mode==='wind'&&this.currentWind&&this.vectors){const wind=this.currentWind;ctx.strokeStyle='#efffff';ctx.lineWidth=.8;ctx.beginPath();
       for(let j=3;j<d.n-2;j+=7)for(let i=3;i<d.n-2;i+=7){const k=j*d.n+i,m=wind.mag[k];if(solid(d,k)||m<.05)continue;const x=(i+.5)*dx,y=(j+.5)*dy,l=Math.min(7,3+m/this.speed*3),a=Math.atan2(wind.z[k],wind.x[k]),ex=x+l*Math.cos(a),ey=y+l*Math.sin(a);ctx.moveTo(x,y);ctx.lineTo(ex,ey);ctx.lineTo(ex-2.8*Math.cos(a-.55),ey-2.8*Math.sin(a-.55));ctx.moveTo(ex,ey);ctx.lineTo(ex-2.8*Math.cos(a+.55),ey-2.8*Math.sin(a+.55));}ctx.stroke();}
     const marker=(k:number,color:string)=>{if(k<0)return;ctx.beginPath();ctx.arc((k%d.n+.5)*dx,(Math.floor(k/d.n)+.5)*dy,4,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#10202e';ctx.lineWidth=1.5;ctx.stroke();};
@@ -297,7 +310,7 @@ export class PhysicsLab{
       h('div',{class:'physics-tabs'},btn('Wind',()=>choose('wind'),this.mode==='wind'),btn('Exposure',()=>choose('exposure'),this.mode==='exposure'),btn('Solar',()=>choose('solar'),this.mode==='solar'),btn('Sound',()=>choose('sound'),this.mode==='sound'),btn('CFD import',()=>choose('cfd'),this.mode==='cfd'),btn('Off',()=>choose('off'),this.mode==='off')),
       this.dataError?btn('Retry loading physics data',()=>void this.setMode(this.mode==='off'?'wind':this.mode)):null,
       this.status?h('p',{class:'phys-readout',role:'status'},this.status):null,
-      this.mode!=='off'&&d?h('div',{class:'chips physics-actions'},btn('Centre map',()=>this.centre()),this.field?btn('Export result',()=>this.exportField()):null,btn('Grid CSV',()=>this.exportGrid())):null,
+      this.mode!=='off'&&d?h('div',{class:'chips physics-actions'},btn('3D',()=>{this.planView=false;this.centre();this.refreshPanel();},!this.planView),btn('Plan',()=>{this.planView=true;this.centre();this.refreshPanel();},this.planView),btn('Centre map',()=>this.centre()),this.field?btn('Export result',()=>this.exportField()):null,btn('Grid CSV',()=>this.exportGrid())):null,
       this.mode==='exposure'?slider('Exceedance threshold',2,15,.5,this.exposureThreshold,' m/s',v=>{this.exposureThreshold=v;this.scheduleDraw();}):null,
       this.mode==='exposure'?h('label',{class:'phys-select-label physics-inline-select'},'Colour range',h('select',{class:'phys-select','aria-label':'Exposure colour range',onchange:(e:Event)=>{this.exposureScale=+(e.target as HTMLSelectElement).value;this.draw();}},...[10,20,50,100].map(v=>h('option',{value:v,selected:v===this.exposureScale},'0–'+v+'%')))):null,
       this.mode==='solar'?h('div',{class:'physics-tabs solar-tabs'},...([['instant','Shadow at time'],['day','Day hours'],['year','Year estimate']] as const).map(([v,n])=>btn(n,()=>{this.sunMode=v;this.draw();this.refreshPanel();},this.sunMode===v))):null,
@@ -313,8 +326,9 @@ export class PhysicsLab{
       this.mode==='sound'?slider('Reference level at 10 m',55,105,1,this.reference,' dB',v=>{this.reference=v;this.scheduleDraw();}):null,
       this.mode==='sound'?h('label',{class:'phys-select-label'},'Frequency',h('select',{class:'phys-select','aria-label':'Frequency',onchange:(e:Event)=>{this.frequency=+(e.target as HTMLSelectElement).value;this.draw();}},...[125,250,500,1000,2000,4000].map(v=>h('option',{value:v,selected:v===this.frequency},v+' Hz')))):null,
       this.mode==='sound'?btn('Place sound source',()=>{this.arm='source';this.notice='';this.refreshHud();this.refreshPanel();}):null,
+      this.mode!=='off'&&this.field?this.planLegend:null,
       this.mode!=='off'&&this.field?this.metrics:null,
-      this.mode!=='off'&&d&&this.surface.visible?h('figure',{class:'physics-preview'+(this.planExpanded?' expanded':'')},h('div',{class:'physics-plot-heading'},h('b',{},this.plotTitle),h('small',{},'N ↑ · '+Math.round(d.n*d.step)+' m'),h('button',{class:'physics-expand',onclick:()=>{this.planExpanded=!this.planExpanded;this.refreshPanel();}},this.planExpanded?'Smaller':'Expand')),this.plan,this.planLegend,h('figcaption',{},'Click a coloured receiver cell to probe'),this.reading?h('p',{class:'phys-readout'},this.reading):null):null,
+      this.mode!=='off'&&d&&this.surface.visible?h('figure',{class:'physics-preview'+(this.planExpanded?' expanded':'')},h('div',{class:'physics-plot-heading'},h('b',{},'Field plan'),h('small',{},'N ↑ · '+Math.round(d.n*d.step)+' m'),h('button',{class:'physics-expand',onclick:()=>{this.planExpanded=!this.planExpanded;this.refreshPanel();}},this.planExpanded?'Smaller':'Expand')),this.plan,h('figcaption',{},'Click a coloured receiver cell to probe'),this.reading?h('p',{class:'phys-readout'},this.reading):null):null,
       this.mode==='exposure'?section('Regional wind exposure'):null,
       this.mode==='exposure'&&this.climate?this.rose():null,
       this.mode==='exposure'?h('p',{class:'quiet'},'2021–2025 hourly ERA5 regional 10 m reference wind, 16 sectors. Potential-flow speed ratios estimate percentage of hours above the selected threshold. This is not a Lawson assessment or measured pedestrian wind comfort. Local roughness and vertical flow are omitted.'):null,
@@ -336,6 +350,7 @@ export class PhysicsLab{
       this.mode!=='off'?slider('Field opacity',.25,1,.05,this.opacity,'',v=>{this.opacity=v;this.surface.material.opacity=v;}):null,
       this.mode!=='off'?btn('Probe a cell',()=>{this.arm='probe';this.notice='';this.refreshHud();this.refreshPanel();}):null,
       this.mode!=='off'?h('p',{class:'quiet'},'The overlay is raised for visibility. Probe values come from the original grid, not interpolated colours.'):null,
+      this.arm?h('p',{class:'phys-readout',role:'status'},this.arm==='source'?'Click a valid cell to place the source.':'Click a valid cell to probe.'):null,
       this.notice?h('p',{class:'quiet'},this.notice):null].filter(Boolean) as Node[]);this.paintPlan();
   }
 }

@@ -29,6 +29,17 @@ void main(){
   vec3 alb=uPal[m]; vec3 N=terrainN(vW.xz,2.1); float rough=noise(vW.xz*.011)*.6+noise(vW.xz*.0017)*.4; vec3 emit=vec3(0.); float road=0.;
   bool veg=(m>=1&&m<=6)||m==8||m==18||m==24||m==25;
   if(m==21||m==38||m==20&&abs(normalize(cross(dFdx(vW),dFdy(vW))).y)<.4){ N=normalize(cross(dFdx(vW),dFdy(vW))); if(m==21) alb*=.82+.18*step(.12,fract(vW.y*.8)); }
+  if(uStudioLook>.5){
+    // The map's shapes remain readable with soft, low-contrast land-use colours.
+    bool roads=(m>=28&&m<=35)||m==39;
+    vec3 base=vec3(.64,.66,.59);
+    alb=mix(base,alb,veg?.64:.40);
+    if(roads)alb=mix(vec3(.37,.41,.43),vec3(.60,.62,.59),m<=29?.65:.15);
+    if(m==7)alb=vec3(.79,.74,.61);
+    if(m==20||m==21||m==36)alb=vec3(.53,.55,.53);
+    if(uBuildingMode>.5||uStudioLook>1.5)alb=mix(vec3(.62,.65,.66),alb,roads?.45:.14);
+    gl_FragColor=vec4(modelFog(modelLight(alb,N,vW),vW,cameraPosition),1.);return;
+  }
   if(veg||m==10||m==13){
     float g=veg?1.:.35; float s=noise(vW.xz*.05);
     vec3 dorm=mix(vec3(.47,.45,.29),vec3(.40,.41,.27),s); alb=mix(alb,dorm,(1.-uGrass)*.5*g);

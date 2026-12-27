@@ -21,7 +21,10 @@ export class BuildingLens {
     const active=this.enabled,available=!!this.en.city.meta.buildingUse;
     const refresh=()=>this.render(el);
     const choice=(n:string,on:boolean,fn:()=>void)=>h('button',{class:on?'on':'',onclick:()=>{fn();refresh();}},n);
-    el.replaceChildren(...[h('div',{class:'dh'},h('h2',{},'Building use')),
+    el.replaceChildren(...[h('div',{class:'dh'},h('h2',{},'City appearance')),
+      h('div',{class:'chips'},choice('Daylight model',this.en.appearance==='model',()=>this.en.setAppearance('model')),choice('Live atmosphere',this.en.appearance==='live',()=>this.en.setAppearance('live'))),
+      h('p',{class:'quiet'},'Daylight model uses fixed illustrative lighting and simplified materials; live atmosphere follows actual time and weather. Physics uses a neutral study view.'),
+      h('div',{class:'dh'},h('h2',{},'Building use')),
       h('p',{class:'quiet'},'Explore Reykjavík by mapped building type rather than facade material. Colours are classifications, not occupancy data.'),
       h('div',{class:'chips'},choice('Natural city',!active,()=>this.set(false)),choice('Tagged palette',active,()=>{if(available)this.set(true);else this.app.say('Install the Phase 3 city archive for mapped building tags.');})),
       !available?h('p',{class:'quiet'},'This archive predates building-use tags. Install the Phase 3 tiles.'):null,

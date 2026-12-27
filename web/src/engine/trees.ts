@@ -16,6 +16,11 @@ const FRAG = COMMON_FRAG + /* glsl */ `
 uniform float uA2C; varying vec3 vW; varying vec3 vN; varying float vR; varying float vY; varying vec3 vLp;
 void main(){
   bool con=vR>.86; float r2=fract(vR*13.7), r3=fract(vR*31.3); vec3 N=normalize(vN); float bare=con?0.:1.-uLeaf;
+  if(uStudioLook>.5){
+    vec3 c=mix(vec3(.20,.31,.20),vec3(.34,.43,.29),r2);
+    if(uStudioLook>1.5)c=vec3(.49,.55,.53);
+    gl_FragColor=vec4(modelFog(modelLight(c,N,vW),vW,cameraPosition),1.);return;
+  }
   float alpha=1.;
   if(bare>.02){
     ${'' /* winter: limbs and twigs up close, a faint haze of branches from afar */}
@@ -52,5 +57,5 @@ export function treeGeometry(detail: number): THREE.BufferGeometry {
 export const lampMaterial = new THREE.ShaderMaterial({
   uniforms: { ...U }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: COMMON_VERT + `uniform float uPx; varying float vA; void main(){ vec4 w=modelMatrix*vec4(position.xyz,1.); w.y+=7.5; vec4 mv=viewMatrix*w; gl_Position=projectionMatrix*mv; float s=2.4/(uPx*-mv.z); gl_PointSize=clamp(s,1.6,22.); vA=min(1.,s/1.6); }`,
-  fragmentShader: `precision highp float; uniform float uLamps; varying float vA; void main(){ vec2 p=gl_PointCoord*2.-1.; float d=dot(p,p); if(d>1.) discard; gl_FragColor=vec4(vec3(1.,.70,.40)*(exp(-d*5.)*1.2+exp(-d*28.)*3.2)*uLamps*vA,1.); }`,
+  fragmentShader: `precision highp float; uniform float uLamps,uStudioLook; varying float vA; void main(){ if(uStudioLook>.5)discard;vec2 p=gl_PointCoord*2.-1.; float d=dot(p,p); if(d>1.) discard; gl_FragColor=vec4(vec3(1.,.70,.40)*(exp(-d*5.)*1.2+exp(-d*28.)*3.2)*uLamps*vA,1.); }`,
 });
