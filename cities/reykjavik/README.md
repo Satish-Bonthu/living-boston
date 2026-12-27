@@ -232,3 +232,93 @@ The Phase 3 tile archive is unchanged. The lab requires version 2 of
 http://localhost:5173/city/physics.json if the data is unavailable. Ensure
 TILES_DIR points to the parent of the extracted city directory, then restart
 both development processes. No new dependencies.
+
+## Phase 4 — Urban Physics Studio
+
+An original workbench for exploratory, reproducible urban environmental
+analysis; it does not attempt to reproduce another product's interface.
+The Phase 3 city archive remains compatible. No new npm dependency is needed.
+
+- **Wind** retains the masked inviscid potential-flow solver and velocity
+  arrows/tracers. It is not a 3D CFD or pedestrian-comfort calculation.
+- **Exposure** combines the same two linear potential-flow bases with a
+  16-sector frequency distribution from 43,824 hourly regional ERA5 10 m
+  wind samples, 2021-01-01 to 2025-12-31. It reports the estimated percentage
+  of hours above a user-selected speed threshold. This is a five-year
+  screening analysis, not a Lawson classification. ERA5 returned grid
+  coordinates 64.0° N, 22.0° W, rather than a station observation in the city.
+  Uses 0.1 m/s histogram bins, sector-centre directions, and the modelled
+  10 m speed as the reference. No local roughness/vertical profiles, gust
+  criterion, or calibrated pedestrian-height transfer.
+- **Solar** computes geometric shade at a specified UTC hour, daily direct
+  sun hours, or a weighted representative-day estimate of annual direct
+  sun hours. Ground receivers are 1.5 m above terrain; roof receivers use
+  mapped/estimated building tops. Rays sample the footprint-height raster
+  within the selected study window (10° azimuth bins). Daily evaluation uses
+  half-hour midpoint samples; annual estimates weight the 15th of each
+  month by its number of days. Sun position follows the approximate
+  NOAA fractional-year equations. No cloud, atmospheric refraction,
+  irradiance, roof slope, or out-of-window obstacles. The displayed sky
+  still represents the city's own selected time rather than the solar
+  analysis date.
+- **Sound** retains the illustrative ideal-source spreading and approximate
+  single-edge screening model. It is not a measured noise map.
+- **CFD import** accepts externally computed velocity slices, including
+  vertical velocity, at exact registered sampling coordinates. The
+  importer checks the grid dimensions, origin, spacing, district and finite
+  component values. It does not claim that an imported solution is validated,
+  does not solve 3D CFD or perform parameter interpolation, and does not
+  send imported data to a server. Imported fields exist only in the tab
+  session.
+
+The study map shows interpolated contour colours; the plan and point probes
+represent the original 8 m cells. Exposure colours default to a 0–20% range with clipped hotspots; the adjustable range never changes the numerical values. Field metrics (mean, P95, maximum) exclude
+masked cells. Acoustics summaries are descriptive statistics of modelled
+dB values, not an energy-equivalent level. Solar instant-map metrics
+represent fraction of sampled cells directly lit.
+
+### CFD interchange
+
+1. Select the study area and press **Grid CSV**. Columns are `i,j,x_east_m,z_south_m,ground_m,building_m,open`. Grid coordinates are metres in the city's local frame, with x east and z south; y is up.
+2. Sample the external model at each open cell's local ground elevation
+   plus the chosen receiver height. Convert vector components to east,
+   south and up (m/s), in row-major order `k=j*n+i`. Use null at masked
+   building cells. CFD geometry, datum and absolute velocities must be
+   consistent with the exported grid.
+3. Import a JSON file with the following structure (shown as a schema, not
+   a complete result):
+
+```json
+{
+  "v": 1, "districtId": "church", "label": "Your study", "solver": "Your solver",
+  "heightM": 2, "n": 101, "step": 8, "x0": 377, "z0": 144,
+  "cases": [
+    {"fromDeg": 270, "referenceMps": 8,
+     "east": [], "south": [], "up": []}
+  ]
+}
+```
+
+Fill each array with all 10,201 sampled values (or null at solid cells).
+The empty arrays above are deliberately invalid. Switch between imported
+cases using the selector; no velocity scaling is applied. The app displays
+the three-component speed norm and the vertical component at probes.
+
+**Export result** saves the active field, units, study grid and analysis
+parameters as JSON for independent analysis and regression checks. No
+synthetic CFD simulation is represented as an external result.
+
+### Data and scientific limitations
+
+The bundled `static/physics/wind-climate.json` is a derived histogram
+from [Open-Meteo's Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api),
+Copernicus ERA5 reanalysis, retrieved 27 December 2026, under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The retrieval
+query and model-cell coordinates are included in the JSON; reproduce the
+histogram using `python tools/bake/reykjavik_climate.py` (non-commercial
+API use subject to [Open-Meteo terms](https://open-meteo.com/en/terms)).
+The [NOAA approximate solar equations](https://www.gml.noaa.gov/grad/solcalc/solareqns.PDF)
+are used for geometric solar position. No accuracy against real observations
+or field measurements has yet been established. The next technical step is
+to benchmark a genuine external 3D CFD dataset, then assess reference-height
+and climate transfer assumptions before any formal wind-comfort application.

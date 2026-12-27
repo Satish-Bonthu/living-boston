@@ -5,8 +5,12 @@ import type {Clock} from './clock.ts';
 import {h} from './dom.ts';
 import {acousticField,cellAt,cellPosition,nearestOpen,parsePhysicsGrid,solid,solveWindBasis,windComponents,type District,type WindBasis,type AcousticField} from '../engine/urban-physics.ts';
 
-type Mode='off'|'wind'|'sound';
+import {cfdComponents,exposureField,fieldStats,makeHorizon,parseCFD,parseClimate,solarField,windRose,type CFDData,type Climate,type SolarHorizon,type SolarMode} from '../engine/urban-analysis.ts';
+import {toLat,toLon} from '../../../shared/geo.ts';
+type Mode='off'|'wind'|'sound'|'exposure'|'solar'|'cfd';
 const windColors=['#203b82','#2877ca','#2bd0d0','#9be06a','#f9ca46','#f05b4c'];
+const exposureColors=['#263f76','#2b91b5','#4ad1b6','#efd371','#db743d','#b72045'];
+const solarColors=['#181b46','#4c4489','#4676b4','#6bc4c0','#f4d575','#ff9d4d'];
 const soundColors=['#263774','#4269c6','#24c0b9','#a5db69','#ffcf55','#ed5147'];
 const ramp=(colors:string[],v:number)=>{const f=Math.min(1,Math.max(0,v))*(colors.length-1),i=Math.min(colors.length-2,Math.floor(f));return new THREE.Color(colors[i]).lerp(new THREE.Color(colors[i+1]),f-i);};
 
@@ -15,6 +19,8 @@ export class PhysicsLab{
   mode:Mode='off';districts:District[]=[];district:District|null=null;private loading:Promise<boolean>|null=null;private opened=false;private dataError='';private status='';private fallback=false;private probe=-1;
   private source=-1;private from=225;private speed=8;private frequency=500;private reference=85;private sourceHeight=2;private receiverHeight=1.5;private screening=true;
   private opacity=.88;private vectors=true;private tracers=true;private arm:'probe'|'source'|null=null;private notice='';private reading='';private loadingBasis=false;private token=0;
+  private climate:Climate|null=null;private exposureThreshold=8;private exposureScale=20;private horizons=new Map<string,SolarHorizon>();private sunMode:SolarMode='day';private roof=false;private sunDate=new Date().getUTCFullYear()+'-06-21';private sunHour=13;private solarMax=24;private solarInfo='';private imported=new Map<string,CFDData>();private cfdIndex=0;private cfdField:ReturnType<typeof cfdComponents>|null=null;
+  private field:Float32Array|null=null;private fieldLo=0;private fieldHi=1;private colors=windColors;private units='m/s';private plotTitle='Wind speed';private metrics=h('div',{class:'physics-metrics'});private planLegend=h('div',{class:'physics-plan-legend'});private origin='';private planExpanded=false;
   private basis=new Map<string,WindBasis>();private currentWind:ReturnType<typeof windComponents>|null=null;private currentSound:AcousticField|null=null;
   private surface=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
   private arrows=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xebfaff,transparent:true,opacity:.94,depthWrite:false}));
@@ -22,7 +28,7 @@ export class PhysicsLab{
   private sourceMark=new THREE.Mesh(new THREE.SphereGeometry(4,12,8),new THREE.MeshBasicMaterial({color:0xffe49c,depthTest:false}));
   private probeMark=new THREE.Mesh(new THREE.SphereGeometry(3.5,12,8),new THREE.MeshBasicMaterial({color:0xffffff,depthTest:false}));
   private particles: {x:number;z:number}[]=[];private trailData=new Float32Array(550*6);private panel:HTMLElement|null=null;private pendingFrame=0;
-  private plan=h('canvas',{class:'physics-plan',width:300,height:300,'aria-label':'Top-down modelled physics field; click an open cell to probe'});
+  private plan=h('canvas',{class:'physics-plan',width:440,height:440,'aria-label':'Top-down modelled physics field; click an open cell to probe'});
   private hud=h('section',{class:'physics-hud',hidden:true,'aria-label':'Physics field legend'});
   constructor(private en:Engine,private app:App,private clock:Clock){
     for(const [obj,order] of [[this.surface,24],[this.arrows,25],[this.trails,26],[this.sourceMark,27],[this.probeMark,27]] as const){obj.renderOrder=order;obj.visible=false;obj.frustumCulled=false;en.scene.add(obj);}
@@ -49,7 +55,7 @@ export class PhysicsLab{
     const d=this.district;if(!d)return;
     const centre=cellPosition(d,Math.floor(d.n*d.n/2)),canvas=this.en.canvas,w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);
     // Leave enough room for the drawer. North-up near-overhead view, snap (not a slow flight).
-    const drawer=this.panel&&!this.panel.hidden&&w>=760?Math.min(this.panel.getBoundingClientRect().width+28,w*.42):0;
+    const drawer=this.panel&&!this.panel.hidden&&w>=760?Math.min(this.panel.getBoundingClientRect().width+28,w*.49):0;
     const ratio=Math.max(.35,Math.min(1,(w-drawer)/h));
     const fov=Math.min(this.en.rig.cam.fov,this.en.city.detail?28:20);
     const dist=Math.max(1000,d.n*d.step*1.20/(2*Math.tan(fov*Math.PI/360)*ratio));
@@ -58,11 +64,11 @@ export class PhysicsLab{
     this.en.rig.snap({x:centre.x+shift,z:centre.z,dist,az:0,tilt:84});
   }
   private selectDistrict(d:District,fly=true){
-    this.district=d;const c=cellPosition(d,Math.floor(d.n*d.n/2));this.source=nearestOpen(d,c.x,c.z);this.reading='';this.probe=-1;this.probeMark.visible=false;this.arm=null;this.particles=[];
+    this.district=d;this.cfdIndex=0;const c=cellPosition(d,Math.floor(d.n*d.n/2));this.source=nearestOpen(d,c.x,c.z);this.reading='';this.probe=-1;this.probeMark.visible=false;this.arm=null;this.particles=[];
     if(fly){this.centre();if(this.mode!=='off')void this.calculate();}
   }
   async setMode(mode:Mode){
-    const id=++this.token;this.mode=mode;this.arm=null;this.reading='';this.probe=-1;this.probeMark.visible=false;this.surface.visible=false;this.arrows.visible=false;this.trails.visible=false;this.sourceMark.visible=false;this.notice='';this.status='';this.loadingBasis=false;
+    const id=++this.token;this.mode=mode;this.field=null;this.arm=null;this.reading='';this.probe=-1;this.probeMark.visible=false;this.surface.visible=false;this.arrows.visible=false;this.trails.visible=false;this.sourceMark.visible=false;this.notice='';this.status='';this.loadingBasis=false;
     if(mode==='off'){this.refreshHud();this.refreshPanel();return;}
     this.status='Preparing simulation…';this.refreshHud();this.refreshPanel();
     if(!await this.ensure()||id!==this.token||this.mode!==mode||!this.district){this.refreshPanel();this.refreshHud();return;}
@@ -86,51 +92,109 @@ export class PhysicsLab{
     }
     this.basis.set(d.id,basis);return basis;
   }
-  private async calculate(){
-    const d=this.district;if(!d||this.mode==='off')return;const id=++this.token;
-    this.surface.visible=false;this.arrows.visible=false;this.trails.visible=false;this.sourceMark.visible=false;
-    if(this.mode==='wind'){
-      this.loadingBasis=!this.basis.has(d.id);this.status=this.loadingBasis?'Solving masked potential field…':'Updating wind field…';this.refreshHud();this.refreshPanel();
-      try{await this.solve(d);}catch{if(id===this.token){this.notice='Wind solve failed. Try another study area, or retry Wind field.';this.status='';this.loadingBasis=false;this.refreshHud();this.refreshPanel();}return;}
-      if(id!==this.token||this.mode!=='wind')return;
-      this.loadingBasis=false;
-    }
-    this.notice='';this.status='';try{this.draw();}catch(e){this.status='';this.notice='Could not display this field: '+(e instanceof Error?e.message:String(e));this.refreshHud();}this.refreshPanel();
+  private async loadClimate(){
+    if(this.climate)return;
+    const r=await fetch('/physics/wind-climate.json',{signal:AbortSignal.timeout(15000)});
+    if(!r.ok)throw Error('Climate data unavailable (HTTP '+r.status+')');
+    this.climate=parseClimate(await r.json());
   }
-  private scheduleDraw(){if(this.pendingFrame)return;this.pendingFrame=requestAnimationFrame(()=>{this.pendingFrame=0;this.draw();});}
+  private async horizon(d:District,roofs:boolean){
+    const key=d.id+':'+roofs,found=this.horizons.get(key);if(found)return found;
+    let result:SolarHorizon;
+    try{result=await new Promise<SolarHorizon>((resolve,reject)=>{
+      const worker=new Worker(new URL('../engine/solar.worker.ts',import.meta.url),{type:'module'});
+      const end=(value?:SolarHorizon)=>{clearTimeout(timer);worker.terminate();value?resolve(value):reject(Error('Solar horizon worker failed'));};
+      const timer=window.setTimeout(()=>end(),25000);
+      worker.onmessage=e=>end(e.data.horizon);worker.onerror=()=>end();worker.onmessageerror=()=>end();worker.postMessage({district:d,roofs});
+    });}catch{result=makeHorizon(d,roofs);}
+    this.horizons.set(key,result);return result;
+  }
+  private async calculate(){
+    const d=this.district;if(!d||this.mode==='off')return;const id=++this.token,mode=this.mode,roofs=this.roof;
+    this.surface.visible=false;this.arrows.visible=false;this.trails.visible=false;this.sourceMark.visible=false;this.field=null;
+    try{
+      if(mode==='wind'||mode==='exposure'){
+        this.loadingBasis=!this.basis.has(d.id);this.status=this.loadingBasis?'Solving masked potential-flow field…':'Preparing wind analysis…';this.refreshHud();this.refreshPanel();
+        await this.solve(d);if(mode==='exposure'){this.status='Loading regional 2021–2025 wind climate…';this.refreshHud();this.refreshPanel();await this.loadClimate();}
+        this.loadingBasis=false;
+      }else if(mode==='solar'){
+        this.status='Tracing local building and terrain horizons…';this.refreshHud();this.refreshPanel();
+        await this.horizon(d,roofs);
+      }else if(mode==='cfd'&&!this.imported.has(d.id)){
+        this.status='Import your sampled CFD results for this study area.';this.refreshHud();this.refreshPanel();return;
+      }
+      if(id!==this.token||this.mode!==mode||this.district!==d)return;
+      this.notice='';this.status='';this.draw();
+    }catch(e){if(id===this.token){this.status='';this.notice='Analysis failed: '+(e instanceof Error?e.message:String(e));this.loadingBasis=false;this.refreshHud();}}
+    this.refreshPanel();
+  }
+  private scheduleDraw(){if(this.pendingFrame)return;this.pendingFrame=requestAnimationFrame(()=>{this.pendingFrame=0;try{this.draw();}catch(e){this.notice=String(e);this.refreshHud();}});}
+  private display(field:Float32Array,lo:number,hi:number,colors:string[],title:string,units:string,origin:string){
+    this.field=field;this.fieldLo=lo;this.fieldHi=Math.max(hi,lo+.01);this.colors=colors;this.plotTitle=title;this.units=units;this.origin=origin;
+    this.paint(field,lo,this.fieldHi,colors);this.updateMetrics();this.paintPlan();
+    if(this.probe>=0&&Number.isFinite(field[this.probe]))this.readProbe(this.probe);
+  }
   private draw(){
     const d=this.district;if(!d||this.mode==='off')return;
+    this.arrows.visible=false;this.trails.visible=false;this.sourceMark.visible=false;this.currentWind=null;this.currentSound=null;this.cfdField=null;
     if(this.mode==='wind'){
       const b=this.basis.get(d.id);if(!b)return;
-      this.currentWind=windComponents(b,this.from,this.speed);this.currentSound=null;
-      this.paint(this.currentWind.mag,0,Math.max(1,this.speed*2),windColors);
-      this.drawArrows();this.sourceMark.visible=false;
-      if(!this.particles.length)this.seedParticles();
-      this.trails.visible=this.tracers;this.status=this.fallback?'Wind field ready · CPU fallback':'Wind field ready';this.refreshHud();this.paintPlan();
+      this.currentWind=windComponents(b,this.from,this.speed);const mag=this.currentWind.mag.slice();for(let k=0;k<mag.length;k++)if(solid(d,k))mag[k]=NaN;
+      this.display(mag,0,this.speed*2,windColors,'Wind speed','m/s','2D masked potential flow · imposed reference wind');
+      this.drawArrows();if(!this.particles.length)this.seedParticles();this.trails.visible=this.tracers;this.status=this.fallback?'Wind field ready · CPU fallback':'Wind field ready';
+    }else if(this.mode==='exposure'){
+      const b=this.basis.get(d.id),c=this.climate;if(!b||!c)return;
+      this.display(exposureField(d,b,c,this.exposureThreshold),0,this.exposureScale,exposureColors,'Wind exceedance','%','ERA5 regional 10 m wind · 16 sectors · potential-flow speed ratio');
+      this.status='5-year screening field ready';
+    }else if(this.mode==='solar'){
+      const h=this.horizons.get(d.id+':'+this.roof);if(!h)return;
+      const utc=Date.parse(this.sunDate+'T00:00:00Z')+this.sunHour*3600000;if(!Number.isFinite(utc))return;
+      const centre=cellPosition(d,Math.floor(d.n*d.n/2)),f=solarField(d,h,this.sunMode,utc,toLat(centre.z),toLon(centre.x));
+      this.solarMax=this.sunMode==='instant'?1:Math.max(1,f.unobstructed);
+      this.solarInfo=this.sunMode==='instant'?'Sun elevation '+f.sun.altitude.toFixed(1)+'° · azimuth '+f.sun.azimuth.toFixed(0)+'°':'Unobstructed geometric sun: '+f.unobstructed.toFixed(1)+' h';
+      this.display(f.values,0,this.solarMax,solarColors,this.sunMode==='instant'?'Direct sun / shade':'Potential direct sun hours',this.sunMode==='instant'?'sun':'h','Local DSM horizon · geometric sun · no cloud or irradiance model');
+      this.status='Solar field ready';
+    }else if(this.mode==='cfd'){
+      const f=this.imported.get(d.id),c=f?.cases[this.cfdIndex];if(!f||!c)return;
+      const v=this.cfdField=cfdComponents(d,c);
+      this.display(v.mag,0,c.referenceMps*2,windColors,'Imported velocity magnitude','m/s',f.label+' · '+f.solver+' · '+f.heightM+' m AGL');
+      this.status='Imported CFD case displayed (not independently validated)';
     }else{
-      this.currentWind=null;this.currentSound=acousticField(d,{source:this.source,reference:this.reference,frequency:this.frequency,sourceHeight:this.sourceHeight,receiverHeight:this.receiverHeight,screening:this.screening});
-      this.paint(this.currentSound.levels,35,95,soundColors);this.arrows.visible=false;this.trails.visible=false;
-      if(this.source>=0){const p=cellPosition(d,this.source);this.sourceMark.position.set(p.x,this.en.city.height(p.x,p.z)+8,p.z);this.sourceMark.visible=true;}
-      this.status='Acoustic field ready';this.refreshHud();this.paintPlan();
+      this.currentSound=acousticField(d,{source:this.source,reference:this.reference,frequency:this.frequency,sourceHeight:this.sourceHeight,receiverHeight:this.receiverHeight,screening:this.screening});
+      this.display(this.currentSound.levels,35,95,soundColors,'Sound level','dB','Ideal source · single-edge screening · not measured');
+      if(this.source>=0){const p=cellPosition(d,this.source);this.sourceMark.position.set(p.x,this.en.city.height(p.x,p.z)+8,p.z);this.sourceMark.visible=true;}this.status='Acoustic field ready';
     }
+    this.refreshHud();this.paintPlan();
   }
   private paint(field:Float32Array,lo:number,hi:number,colors:string[]){
-    const d=this.district!;const p:number[]=[],c:number[]=[];const half=d.step/2;
-    // Terrain-draped cells; solid footprints have no colored cells.
-    for(let k=0;k<field.length;k++){if(solid(d,k)||!Number.isFinite(field[k]))continue;
-      const q=cellPosition(d,k),color=ramp(colors,(field[k]-lo)/(hi-lo));
-      for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){const x=q.x+half*u,z=q.z+half*v;p.push(x,Math.max(this.en.city.height(x,z),d.ground[k])+4.5,z);c.push(color.r,color.g,color.b);}
+    const d=this.district!;const p:number[]=[],c:number[]=[],half=d.step/2;
+    const pal=Array.from({length:256},(_,i)=>ramp(colors,i/255));
+    for(let k=0;k<field.length;k++){if(!Number.isFinite(field[k]))continue;
+      const q=cellPosition(d,k),height=this.mode==='solar'&&this.roof?d.building[k]:this.mode==='cfd'?(this.imported.get(d.id)?.heightM??0):0;
+      for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){
+        const x=q.x+half*u,z=q.z+half*v;let val=field[k],count=1;
+        // Smooth contours inside valid open/roof regions; never blend across masked footprints.
+        const i=k%d.n,j=Math.floor(k/d.n);if(this.mode!=='solar'||this.sunMode!=='instant')for(const [di,dj] of [[u,0],[0,v],[u,v]])if(i+di>=0&&i+di<d.n&&j+dj>=0&&j+dj<d.n){const m=(j+dj)*d.n+i+di;if(Number.isFinite(field[m])){val+=field[m];count++;}}
+        const color=pal[Math.max(0,Math.min(255,Math.round(255*(val/count-lo)/(hi-lo))))];
+        p.push(x,Math.max(this.en.city.height(x,z),d.ground[k])+height+4.5,z);c.push(color.r,color.g,color.b);
+      }
     }
-    if(!p.length)throw new Error('No valid fluid cells');this.surface.geometry.dispose();this.surface.geometry=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(p,3)).setAttribute('color',new THREE.Float32BufferAttribute(c,3));this.surface.visible=true;
+    if(!p.length)throw Error('No valid receiver cells');this.surface.geometry.dispose();this.surface.geometry=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(p,3)).setAttribute('color',new THREE.Float32BufferAttribute(c,3));this.surface.visible=true;
+  }
+  private updateMetrics(){
+    if(!this.field)return;const a=fieldStats(this.field),unit=this.units==='sun'?'':this.units;
+    const format=(v:number)=>this.units==='sun'?(v*100).toFixed(0)+'%':v.toFixed(this.units==='h'&&this.sunMode==='year'?0:1)+(unit==='%'?'%':' '+unit);
+    this.metrics.replaceChildren(...[['Mean',format(a.mean)],['P95',format(a.p95)],['Max',format(a.max)]].map(([label,value])=>h('div',{},h('small',{},label),h('b',{},value))));
+    this.planLegend.replaceChildren(h('div',{class:'physics-ramp',style:'background:linear-gradient(90deg,'+this.colors.join(',')+')'}),h('div',{class:'physics-ticks'},h('span',{},this.units==='sun'?'Shade':this.fieldLo.toFixed(0)),h('span',{},this.units==='sun'?'Direct sun':this.fieldHi.toFixed(0)+(this.field&&this.field.some(v=>v>this.fieldHi)?'+':'')+' '+this.units)));
   }
   private paintPlan(){
     const d=this.district,ctx=this.plan.getContext('2d');if(!d||!ctx)return;
     const w=this.plan.width,h=this.plan.height,dx=w/d.n,dy=h/d.n;
-    const field=this.mode==='wind'?this.currentWind?.mag:this.currentSound?.levels;
+    const field=this.field;
     ctx.fillStyle='#18232e';ctx.fillRect(0,0,w,h);if(!field||!this.surface.visible)return;
-    const colors=this.mode==='wind'?windColors:soundColors,lo=this.mode==='wind'?0:35,hi=this.mode==='wind'?this.speed*2:95;
+    const colors=this.colors,lo=this.fieldLo,hi=this.fieldHi;
     const palette=Array.from({length:256},(_,i)=>'#'+ramp(colors,i/255).getHexString());
-    for(let k=0;k<field.length;k++){const v=field[k];if(solid(d,k)||!Number.isFinite(v))continue;ctx.fillStyle=palette[Math.max(0,Math.min(255,Math.round(255*(v-lo)/(hi-lo))))];ctx.fillRect(Math.floor(k%d.n*dx),Math.floor(Math.floor(k/d.n)*dy),Math.ceil(dx),Math.ceil(dy));}
+    for(let k=0;k<field.length;k++){const v=field[k];if(!Number.isFinite(v))continue;ctx.fillStyle=palette[Math.max(0,Math.min(255,Math.round(255*(v-lo)/(hi-lo))))];ctx.fillRect(Math.floor(k%d.n*dx),Math.floor(Math.floor(k/d.n)*dy),Math.ceil(dx),Math.ceil(dy));}
     if(this.mode==='wind'&&this.currentWind&&this.vectors){const wind=this.currentWind;ctx.strokeStyle='#efffff';ctx.lineWidth=.8;ctx.beginPath();
       for(let j=3;j<d.n-2;j+=7)for(let i=3;i<d.n-2;i+=7){const k=j*d.n+i,m=wind.mag[k];if(solid(d,k)||m<.05)continue;const x=(i+.5)*dx,y=(j+.5)*dy,l=Math.min(7,3+m/this.speed*3),a=Math.atan2(wind.z[k],wind.x[k]),ex=x+l*Math.cos(a),ey=y+l*Math.sin(a);ctx.moveTo(x,y);ctx.lineTo(ex,ey);ctx.lineTo(ex-2.8*Math.cos(a-.55),ey-2.8*Math.sin(a-.55));ctx.moveTo(ex,ey);ctx.lineTo(ex-2.8*Math.cos(a+.55),ey-2.8*Math.sin(a+.55));}ctx.stroke();}
     const marker=(k:number,color:string)=>{if(k<0)return;ctx.beginPath();ctx.arc((k%d.n+.5)*dx,(Math.floor(k/d.n)+.5)*dy,4,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#10202e';ctx.lineWidth=1.5;ctx.stroke();};
@@ -169,23 +233,57 @@ export class PhysicsLab{
   }
   private inspect(k:number){
     const d=this.district;if(!d||!this.surface.visible)return;
-    if(solid(d,k)){this.notice='Choose an open cell, not a building footprint.';this.refreshHud();this.refreshPanel();return;}
+    if(!this.field||!Number.isFinite(this.field[k])){this.notice='Choose a valid coloured receiver cell for this analysis.';this.refreshHud();this.refreshPanel();return;}
     if(this.arm==='source'){this.source=k;this.arm=null;this.notice='';this.draw();this.refreshPanel();return;}
-    this.probe=k;const q=cellPosition(d,k);this.probeMark.position.set(q.x,this.en.city.height(q.x,q.z)+7,q.z);this.probeMark.visible=true;
-    if(this.mode==='wind'&&this.currentWind)this.reading='Probe: '+this.currentWind.mag[k].toFixed(2)+' m/s';
-    else if(this.mode==='sound'&&this.currentSound)this.reading='Probe: '+this.currentSound.levels[k].toFixed(1)+' dB modelled · '+this.currentSound.screen[k].toFixed(1)+' dB screening';
+    this.probe=k;const q=cellPosition(d,k);this.probeMark.position.set(q.x,this.en.city.height(q.x,q.z)+(this.mode==='solar'&&this.roof?d.building[k]:this.mode==='cfd'?(this.imported.get(d.id)?.heightM??0):0)+7,q.z);this.probeMark.visible=true;
+    this.readProbe(k);
     this.arm=null;this.notice='';this.refreshHud();this.refreshPanel();this.paintPlan();
+  }
+  private readProbe(k:number){
+    if(!this.field)return;const v=this.field[k];
+    this.reading='Probe: '+(this.mode==='solar'&&this.sunMode==='instant'?(v>0?'Direct sun':'Shade'):v.toFixed(2)+' '+this.units);
+    if(this.mode==='sound'&&this.currentSound)this.reading+=' · '+this.currentSound.screen[k].toFixed(1)+' dB screening';
+    if(this.mode==='cfd'&&this.cfdField)this.reading+=' · up '+this.cfdField.up[k].toFixed(2)+' m/s';
+    if(this.mode==='exposure'&&this.climate)this.reading+=' ('+Math.round(v/100*this.climate.samples).toLocaleString()+' modelled hours)';
+  }
+  private download(name:string,content:string,type='text/plain'){
+    const url=URL.createObjectURL(new Blob([content],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+  }
+  private exportGrid(){
+    const d=this.district;if(!d)return;const rows=['i,j,x_east_m,z_south_m,ground_m,building_m,open'];
+    for(let k=0;k<d.n*d.n;k++){const p=cellPosition(d,k);rows.push([k%d.n,Math.floor(k/d.n),p.x,p.z,d.ground[k],d.building[k],solid(d,k)?0:1].join(','));}
+    this.download(d.id+'-sampling-grid.csv',rows.join('\n'),'text/csv');
+  }
+  private exportField(){
+    const d=this.district,f=this.field;if(!d||!f)return;
+    const metadata={district:d.id,grid:{n:d.n,step:d.step,x0:d.x0,z0:d.z0},mode:this.mode,units:this.units,source:this.origin,referenceWind:{fromDeg:this.from,mps:this.speed},exposureThreshold:this.exposureThreshold,displayScale:this.fieldHi,climate:this.mode==='exposure'?{period:this.climate?.period,samples:this.climate?.samples,modelCell:this.climate?.modelCell}:undefined,solar:{date:this.sunDate,hourUTC:this.sunHour,mode:this.sunMode,roofs:this.roof},sound:{source:this.source,frequency:this.frequency,reference:this.reference,sourceHeight:this.sourceHeight,receiverHeight:this.receiverHeight,screening:this.screening},cfd:this.mode==='cfd'?{label:this.imported.get(d.id)?.label,heightM:this.imported.get(d.id)?.heightM,caseIndex:this.cfdIndex}:undefined,values:Array.from(f,v=>Number.isFinite(v)?v:null)};
+    this.download(d.id+'-'+this.mode+'-field.json',JSON.stringify(metadata),'application/json');
+  }
+  private async importCFD(file?:File){
+    const d=this.district;if(!d||!file)return;try{if(file.size>45e6)throw Error('CFD file exceeds 45 MB');const f=parseCFD(JSON.parse(await file.text()),d);if(this.district!==d)return;this.imported.set(d.id,f);this.cfdIndex=0;await this.setMode('cfd');}catch(e){this.notice='Import rejected: '+(e instanceof Error?e.message:String(e));this.refreshHud();this.refreshPanel();}
   }
   private refreshHud(){
     this.hud.hidden=this.mode==='off';
-    const d=this.district,b=d?this.basis.get(d.id):null,wind=this.mode==='wind';
-    const ticks=wind?['0',this.speed.toFixed(0),String(this.speed*2)+'+ m/s']:['35','65','95+ dB'];
-    this.hud.replaceChildren(...[h('div',{class:'legend-head'},h('strong',{},wind?'Wind speed · modelled':'Sound level · modelled'),h('button',{'aria-label':'Hide physics field',onclick:()=>{void this.setMode('off').then(()=>this.refreshPanel());}},'×')),
-      d?h('small',{},d.label+' · '+d.step+' m grid'):null, this.dataError?h('p',{class:'physics-error'},this.dataError):null, this.status?h('p',{class:'physics-readout'},this.status):null,
-      h('div',{class:'physics-ramp',style:'background:linear-gradient(90deg,'+(wind?windColors:soundColors).join(',')+')'}),h('div',{class:'physics-ticks'},...ticks.map(v=>h('span',{},v))),
-      wind&&b?h('small',{},(b.converged?'Potential converged':'Iteration cap reached')+' · max residual '+b.residual.toExponential(1)+' (grid units)'):null,
-      this.reading?h('p',{class:'physics-readout'},this.reading):null,this.notice?h('p',{class:'quiet'},this.notice):null,this.arm?h('p',{class:'physics-readout'},this.arm==='source'?'Click an open map cell to place the source.':'Click an open map cell to probe.'):null,
-      h('small',{},'Educational estimate · not validated CFD / noise mapping')].filter(Boolean) as Node[]);
+    const d=this.district,b=d?this.basis.get(d.id):null,isWind=this.mode==='wind'||this.mode==='exposure';
+    const title=this.field?this.plotTitle:this.mode==='exposure'?'Wind exposure':this.mode==='solar'?'Solar analysis':this.mode==='cfd'?'CFD result':this.mode==='sound'?'Sound level':'Wind speed';
+    this.hud.replaceChildren(...[h('div',{class:'legend-head'},h('strong',{},title),h('button',{'aria-label':'Hide physics field',onclick:()=>{void this.setMode('off').then(()=>this.refreshPanel());}},'×')),
+      d?h('small',{},d.label+' · '+d.step+' m grid'):null,this.dataError?h('p',{class:'physics-error'},this.dataError):null,this.status?h('p',{class:'physics-readout'},this.status):null,
+      this.field?h('div',{class:'physics-ramp',style:'background:linear-gradient(90deg,'+this.colors.join(',')+')'}):null,
+      this.field?h('div',{class:'physics-ticks'},h('span',{},this.units==='sun'?'Shade':this.fieldLo.toFixed(0)),h('span',{},this.units==='sun'?'Sun':this.fieldHi.toFixed(0)+(this.field&&this.field.some(v=>v>this.fieldHi)?'+':'')+' '+this.units)):null,
+      isWind&&b?h('small',{},(b.converged?'Potential converged':'Iteration cap reached')+' · residual '+b.residual.toExponential(1)):null,
+      this.reading?h('p',{class:'physics-readout'},this.reading):null,this.notice?h('p',{class:'quiet'},this.notice):null,this.arm?h('p',{class:'physics-readout'},this.arm==='source'?'Click a valid receiver cell to place the source.':'Click a valid receiver cell to probe.'):null,
+      this.mode==='solar'&&this.solarInfo?h('small',{},this.solarInfo):null,this.field?h('small',{},this.origin):null,h('small',{},'Exploratory analysis · not certified engineering results')].filter(Boolean) as Node[]);
+  }
+  private rose(){
+    const c=this.climate!,values=windRose(c),max=Math.max(...values,1),names=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'],idx=values.indexOf(Math.max(...values));
+    const rose=h('canvas',{width:240,height:220,'aria-label':'Wind rose: most frequent sector '+names[idx]+' '+values[idx].toFixed(1)+' percent',class:'wind-rose'}),ctx=rose.getContext('2d');
+    if(ctx){const cx=120,cy=110,R=81;ctx.strokeStyle='#92acbd45';ctx.fillStyle='#b5c9d8';ctx.lineWidth=1;ctx.font='11px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+      for(let j=1;j<=3;j++){ctx.beginPath();ctx.arc(cx,cy,R*j/3,0,Math.PI*2);ctx.stroke();}
+      for(let i=0;i<16;i++){const a=i*2*Math.PI/16-Math.PI/2,r=R*values[i]/max;ctx.fillStyle=i===idx?'#efc975':'#70bfcc';ctx.beginPath();ctx.moveTo(cx,cy);ctx.arc(cx,cy,r,a-.15,a+.15);ctx.closePath();ctx.fill();}
+      ctx.fillStyle='#c5d9e6';for(let i=0;i<16;i+=2){const a=i*2*Math.PI/16-Math.PI/2;ctx.fillText(names[i],cx+Math.cos(a)*99,cy+Math.sin(a)*99);}
+      ctx.fillStyle='#91a8ba';ctx.fillText(max.toFixed(1)+'%',cx,cy+R+8);
+    }
+    return h('div',{class:'physics-rose'},h('div',{class:'rose-meta'},h('b',{},'Wind-from frequency'),h('small',{},c.samples.toLocaleString()+' hourly samples · 2021–2025')),rose,h('small',{},'Prevailing '+names[idx]+' · '+values[idx].toFixed(1)+'% · ERA5 cell '+c.modelCell.join(', ')),h('small',{},'Open-Meteo / Copernicus ERA5 reanalysis · not observations'));
   }
   private render(el:HTMLElement){
     const d=this.district,b=d?this.basis.get(d.id):null;
@@ -194,33 +292,50 @@ export class PhysicsLab{
     const slider=(label:string,min:number,max:number,step:number,value:number,unit:string,change:(v:number)=>void)=>{const val=h('span',{},value+unit);return h('label',{class:'north-range'},label,val,h('input',{type:'range',min,max,step,value:String(value),'aria-label':label,oninput:(e:Event)=>{const v=+(e.target as HTMLInputElement).value;val.textContent=v+unit;change(v);}}));};
     const option=(label:string,on:boolean,change:(v:boolean)=>void)=>h('label',{class:'phys-check'},h('input',{type:'checkbox',checked:on,onchange:(e:Event)=>change((e.target as HTMLInputElement).checked)}),label);
     const choose=(m:Mode)=>void this.setMode(m).then(()=>this.refreshPanel());
-    el.replaceChildren(...[section('Physics Lab'),h('p',{class:'quiet'},'Numerical educational models on mapped footprints and terrain. Choose a study area.'),
+    el.replaceChildren(...[h('header',{class:'physics-studio-head'},h('h2',{},'Urban Physics Studio')),
       this.districts.length?h('select',{class:'phys-select','aria-label':'Study area',onchange:(e:Event)=>{const q=this.districts.find(q=>q.id===(e.target as HTMLSelectElement).value);if(q)this.selectDistrict(q);this.refreshPanel();}},...this.districts.map(q=>h('option',{value:q.id,selected:q===d},q.label))):h('p',{class:'quiet'},this.dataError||this.status||'Loading study areas…'),
-      h('div',{class:'chips'},btn('Wind field',()=>choose('wind'),this.mode==='wind'),btn('Acoustic map',()=>choose('sound'),this.mode==='sound'),btn('Off',()=>choose('off'),this.mode==='off')),
+      h('div',{class:'physics-tabs'},btn('Wind',()=>choose('wind'),this.mode==='wind'),btn('Exposure',()=>choose('exposure'),this.mode==='exposure'),btn('Solar',()=>choose('solar'),this.mode==='solar'),btn('Sound',()=>choose('sound'),this.mode==='sound'),btn('CFD import',()=>choose('cfd'),this.mode==='cfd'),btn('Off',()=>choose('off'),this.mode==='off')),
       this.dataError?btn('Retry loading physics data',()=>void this.setMode(this.mode==='off'?'wind':this.mode)):null,
       this.status?h('p',{class:'phys-readout',role:'status'},this.status):null,
-      this.mode!=='off'&&d?h('div',{class:'chips'},btn('Centre on study area',()=>this.centre())):null,
-      this.mode!=='off'&&d&&this.surface.visible?h('figure',{class:'physics-preview'},this.plan,h('figcaption',{},'North-up plan · click an open cell to probe'),this.reading?h('p',{class:'phys-readout'},this.reading):null):null,
-      this.mode==='wind'?section('Potential flow'):null,
-      this.mode==='wind'?h('p',{class:'quiet'},'Solve ∇²φ = 0 on an 8 m masked grid. Solid faces have zero normal flux; velocity is the gradient of potential. No viscosity, turbulence, vertical flow or validated pedestrian comfort.'):null,
+      this.mode!=='off'&&d?h('div',{class:'chips physics-actions'},btn('Centre map',()=>this.centre()),this.field?btn('Export result',()=>this.exportField()):null,btn('Grid CSV',()=>this.exportGrid())):null,
+      this.mode==='exposure'?slider('Exceedance threshold',2,15,.5,this.exposureThreshold,' m/s',v=>{this.exposureThreshold=v;this.scheduleDraw();}):null,
+      this.mode==='exposure'?h('label',{class:'phys-select-label physics-inline-select'},'Colour range',h('select',{class:'phys-select','aria-label':'Exposure colour range',onchange:(e:Event)=>{this.exposureScale=+(e.target as HTMLSelectElement).value;this.draw();}},...[10,20,50,100].map(v=>h('option',{value:v,selected:v===this.exposureScale},'0–'+v+'%')))):null,
+      this.mode==='solar'?h('div',{class:'physics-tabs solar-tabs'},...([['instant','Shadow at time'],['day','Day hours'],['year','Year estimate']] as const).map(([v,n])=>btn(n,()=>{this.sunMode=v;this.draw();this.refreshPanel();},this.sunMode===v))):null,
+      this.mode==='solar'?h('label',{class:'phys-select-label'},'Date (UTC)',h('input',{class:'phys-select',type:'date',value:this.sunDate,onchange:(e:Event)=>{const v=(e.target as HTMLInputElement).value;if(v){this.sunDate=v;this.draw();this.refreshPanel();}}})):null,
+      this.mode==='solar'&&this.sunMode==='instant'?slider('Hour UTC',0,23.5,.5,this.sunHour,' h',v=>{this.sunHour=v;this.scheduleDraw();}):null,
+      this.mode==='solar'?h('div',{class:'chips'},btn('Ground',()=>{this.roof=false;void this.calculate();},!this.roof),btn('Roofs',()=>{this.roof=true;void this.calculate();},this.roof)):null,
+      this.mode==='solar'&&this.solarInfo?h('p',{class:'phys-readout'},this.solarInfo):null,
+      this.mode==='cfd'?h('label',{class:'physics-upload'},'Import sampled CFD JSON',h('input',{type:'file',accept:'.json,application/json',onchange:(e:Event)=>void this.importCFD((e.target as HTMLInputElement).files?.[0])})):null,
+      this.mode==='cfd'&&d&&this.imported.get(d.id)?h('select',{class:'phys-select','aria-label':'Imported CFD case',onchange:(e:Event)=>{this.cfdIndex=+(e.target as HTMLSelectElement).value;this.draw();this.refreshPanel();}},...this.imported.get(d.id)!.cases.map((c,i)=>h('option',{value:String(i),selected:i===this.cfdIndex},c.fromDeg+'° · '+c.referenceMps+' m/s'))):null,
       this.mode==='wind'?slider('Wind from',0,359,1,this.from,'°',v=>{this.from=v;this.scheduleDraw();}):null,
       this.mode==='wind'?slider('Reference wind',1,25,1,this.speed,' m/s',v=>{this.speed=v;this.scheduleDraw();}):null,
       this.mode==='wind'?btn('Use available weather wind',()=>{const w=this.clock.weather();if(Number.isFinite(w?.windMps)&&Number.isFinite(w?.windDir)){this.from=Math.round(w.windDir+360)%360;this.speed=Math.max(1,Math.min(25,Math.round(w.windMps)));this.draw();this.notice='Input from available weather model; capped at 25 m/s.';}else this.notice='Weather input unavailable.';this.refreshHud();this.refreshPanel();}):null,
+      this.mode==='sound'?slider('Reference level at 10 m',55,105,1,this.reference,' dB',v=>{this.reference=v;this.scheduleDraw();}):null,
+      this.mode==='sound'?h('label',{class:'phys-select-label'},'Frequency',h('select',{class:'phys-select','aria-label':'Frequency',onchange:(e:Event)=>{this.frequency=+(e.target as HTMLSelectElement).value;this.draw();}},...[125,250,500,1000,2000,4000].map(v=>h('option',{value:v,selected:v===this.frequency},v+' Hz')))):null,
+      this.mode==='sound'?btn('Place sound source',()=>{this.arm='source';this.notice='';this.refreshHud();this.refreshPanel();}):null,
+      this.mode!=='off'&&this.field?this.metrics:null,
+      this.mode!=='off'&&d&&this.surface.visible?h('figure',{class:'physics-preview'+(this.planExpanded?' expanded':'')},h('div',{class:'physics-plot-heading'},h('b',{},this.plotTitle),h('small',{},'N ↑ · '+Math.round(d.n*d.step)+' m'),h('button',{class:'physics-expand',onclick:()=>{this.planExpanded=!this.planExpanded;this.refreshPanel();}},this.planExpanded?'Smaller':'Expand')),this.plan,this.planLegend,h('figcaption',{},'Click a coloured receiver cell to probe'),this.reading?h('p',{class:'phys-readout'},this.reading):null):null,
+      this.mode==='exposure'?section('Regional wind exposure'):null,
+      this.mode==='exposure'&&this.climate?this.rose():null,
+      this.mode==='exposure'?h('p',{class:'quiet'},'2021–2025 hourly ERA5 regional 10 m reference wind, 16 sectors. Potential-flow speed ratios estimate percentage of hours above the selected threshold. This is not a Lawson assessment or measured pedestrian wind comfort. Local roughness and vertical flow are omitted.'):null,
+      this.mode==='solar'?section('Solar access'):null,
+      this.mode==='solar'?h('p',{class:'quiet'},'Geometric direct sunlight using local terrain and mapped building heights, 10° horizon rays, half-hour samples. The annual estimate weights the 15th of each month. Cloud, irradiance, distant obstructions and detailed roof slopes are excluded.'):null,
+      this.mode==='cfd'?section('External CFD cases'):null,
+      this.mode==='cfd'?h('p',{class:'quiet'},'Export the sampling grid CSV and sample your CFD model on the open cells. Import v1 JSON: districtId, label, solver, heightM, n, step, x0, z0, cases [{fromDeg, referenceMps, east, south, up}]. Arrays are row-major; null at solid cells. No automatic scaling or interpolation; external results are not independently validated.'):null,
+      this.mode==='wind'?section('Potential flow'):null,
+      this.mode==='wind'?h('p',{class:'quiet'},'Solve ∇²φ = 0 on an 8 m masked grid. Solid faces have zero normal flux; velocity is the gradient of potential. No viscosity, turbulence, vertical flow or validated pedestrian comfort.'):null,
       this.mode==='wind'?option('Velocity arrows',this.vectors,v=>{this.vectors=v;this.arrows.visible=v&&this.surface.visible;this.paintPlan();}):null,
       this.mode==='wind'?option('Animated tracers (3× time)',this.tracers,v=>{this.tracers=v;this.trails.visible=v&&this.surface.visible;}):null,
       this.mode==='wind'&&b?h('p',{class:'phys-readout'},'Iterations: '+b.iterations+' · residual '+b.residual.toExponential(2)+(b.converged?' · converged':' · iteration cap')):null,
       this.mode==='sound'?section('Outdoor acoustics'):null,
       this.mode==='sound'?h('p',{class:'quiet'},'Ideal source, 3D spherical spreading and optional single-edge Fresnel screening by approximate mapped heights and terrain. No ground impedance, reflections, atmospheric absorption or calibrated noise source.'):null,
-      this.mode==='sound'?slider('Reference level at 10 m',55,105,1,this.reference,' dB',v=>{this.reference=v;this.scheduleDraw();}):null,
-      this.mode==='sound'?h('label',{class:'phys-select-label'},'Frequency',h('select',{class:'phys-select','aria-label':'Frequency',onchange:(e:Event)=>{this.frequency=+(e.target as HTMLSelectElement).value;this.draw();}},...[125,250,500,1000,2000,4000].map(v=>h('option',{value:v,selected:v===this.frequency},v+' Hz')))):null,
       this.mode==='sound'?slider('Source height',1,12,.5,this.sourceHeight,' m',v=>{this.sourceHeight=v;this.scheduleDraw();}):null,
       this.mode==='sound'?slider('Receiver height',1,12,.5,this.receiverHeight,' m',v=>{this.receiverHeight=v;this.scheduleDraw();}):null,
       this.mode==='sound'?option('Building / terrain screening',this.screening,v=>{this.screening=v;this.draw();}):null,
-      this.mode==='sound'?btn('Place sound source',()=>{this.arm='source';this.notice='';this.refreshHud();this.refreshPanel();}):null,
       this.mode!=='off'?section('Map controls'):null,
       this.mode!=='off'?slider('Field opacity',.25,1,.05,this.opacity,'',v=>{this.opacity=v;this.surface.material.opacity=v;}):null,
       this.mode!=='off'?btn('Probe a cell',()=>{this.arm='probe';this.notice='';this.refreshHud();this.refreshPanel();}):null,
-      this.mode!=='off'?h('p',{class:'quiet'},'Click an open ground cell. Colours exclude solid footprints; the displayed overlay is raised slightly for visibility, not a vertical CFD slice.'):null,
+      this.mode!=='off'?h('p',{class:'quiet'},'The overlay is raised for visibility. Probe values come from the original grid, not interpolated colours.'):null,
       this.notice?h('p',{class:'quiet'},this.notice):null].filter(Boolean) as Node[]);this.paintPlan();
   }
 }
