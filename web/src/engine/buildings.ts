@@ -1,21 +1,23 @@
 import * as THREE from 'three';
+import { BUILDING_USE } from './building-use.ts';
 import { CITY } from '../../../shared/city.ts';
 import { COMMON_FRAG, COMMON_VERT, U } from './env.ts';
 
 const VERT = COMMON_VERT + /* glsl */ `
-attribute vec4 pos4; attribute vec4 attr; attribute vec4 yr4; uniform float uYear; varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec2 vL;
+attribute vec4 pos4; attribute vec4 attr; attribute vec4 sem; attribute vec4 yr4; uniform float uYear; varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec2 vS; varying vec2 vL;
 // yr4 holds the year a building was built, low byte then high; a tile without it reads as zero, which always shows
-void main(){ vec4 w=modelMatrix*vec4(pos4.xyz,1.); vW=w.xyz; vP=pos4.xyz*2047.9375; vL=vP.xz; vH=pos4.w*4095.875; vA=floor(attr*255.+.5); gl_Position=projectionMatrix*viewMatrix*w;
+void main(){ vec4 w=modelMatrix*vec4(pos4.xyz,1.); vW=w.xyz; vP=w.xyz-modelMatrix[3].xyz; vL=vP.xz; vH=pos4.w*4095.875; vA=floor(attr*255.+.5); vS=floor(sem.xy*255.+.5); gl_Position=projectionMatrix*viewMatrix*w;
   if(floor(yr4.x*255.+.5)+floor(yr4.y*255.+.5)*256.>uYear) gl_Position=vec4(2.,2.,2.,1.); }`;
 
 // styles: 0 wood 1 brick 2 brownstone 3 stone 4 concrete 5 glass 6 industrial 7 civic 8 structure 9 modern
 const FRAG = COMMON_FRAG + /* glsl */ `
-varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec2 vL; uniform float uMode,uMaskLo;
+varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec2 vS; varying vec2 vL; uniform float uMode,uMaskLo,uBuildingMode,uBuildingFilter; uniform vec3 uUsePal[9];
 vec3 pick(vec3 a,vec3 b,vec3 c,vec3 d,float r){return r<.25?a:r<.5?b:r<.75?c:d;}
 void main(){
   REFLCLIP
-  if(uMode>1.5&&farMasked(vL,uMaskLo)) discard;
+  if(uMode>1.5){ int owner=int(vS.y+.5); if(owner>0 ? ((int(uMaskLo+.5)>>(owner-1))&1)==1 : farMasked(vL,uMaskLo)) discard; }
   vec3 N=normalize(cross(dFdx(vP),dFdy(vP))); vec3 V=normalize(cameraPosition-vW); if(dot(N,V)<0.) N=-N;
+  if(uBuildingMode>.5){ int cat=clamp(int(vS.x+.5),0,8); vec3 pc=uUsePal[cat]; if(uBuildingFilter>=0.&&int(uBuildingFilter+.5)!=cat) pc=mix(vec3(.09,.105,.12),vec3(dot(pc,vec3(.25,.65,.10))),.12); float shade=.68+.32*max(0.,dot(N,normalize(vec3(-.35,.8,-.5)))); gl_FragColor=vec4(fog(pc*shade*1.45,vW,cameraPosition),1.); return; }
   int st=int(vA.x+.5); float r=floor(vA.y+.5)/255., H=floor(vA.z+.5); int tint=int(vA.w+.5); float r2=fract(r*7.31+.13), r3=fract(r*17.7+.41); float px=max(length(dFdx(vP)),length(dFdy(vP)));
   vec3 wall,roof; float fh=3.3, ww=2.6, wf=.46, wfh=.5; float glass=0.;
   if(st==0){ wall=pick(vec3(.72,.69,.60),vec3(.62,.64,.60),vec3(.76,.72,.65),vec3(.50,.55,.57),r); wall=mix(wall,pick(vec3(.62,.47,.36),vec3(.66,.60,.42),vec3(.44,.50,.43),vec3(.80,.79,.75),r2),step(.55,r3)); roof=pick(vec3(.30,.28,.27),vec3(.37,.33,.30),vec3(.34,.35,.36),vec3(.42,.34,.29),r2); fh=2.9; ww=2.9; wf=.3; wfh=.42; }
@@ -81,11 +83,19 @@ void main(){
   gl_FragColor=vec4(fog(c,vW,cameraPosition),1.);
 }`;
 export function buildingMaterial(far: boolean) {
-  return new THREE.ShaderMaterial({ uniforms: { ...U, uMode: { value: far ? 2 : 0 }, uMaskLo: { value: 0 } }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide });
+  return new THREE.ShaderMaterial({ uniforms: { ...U, uMode: { value: far ? 2 : 0 }, uMaskLo: { value: 0 }, uUsePal:{value:BUILDING_USE.map(c=>new THREE.Color(c.color))} }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide });
 }
 
 /** Depth-only material used by the shadow pass for static meshes. */
 export const depthMaterial = new THREE.ShaderMaterial({
   uniforms: { uYear: U.uYear }, vertexShader: 'attribute vec4 pos4; attribute vec4 yr4; uniform float uYear; void main(){ gl_Position=projectionMatrix*modelViewMatrix*vec4(pos4.xyz,1.); if(floor(yr4.x*255.+.5)+floor(yr4.y*255.+.5)*256.>uYear) gl_Position=vec4(2.,2.,2.,1.); }', fragmentShader: 'void main(){}', side: THREE.DoubleSide, colorWrite: false,
   polygonOffset: true, polygonOffsetFactor: 1.6, polygonOffsetUnits: 2,
+});
+
+/** The same ownership mask applies to distant building shadows (no stale duplicate roof shadow). */
+export const buildingDepthFar = new THREE.ShaderMaterial({
+  uniforms:{uYear:U.uYear,uMaskLo:{value:0}},
+  vertexShader:`attribute vec4 pos4,sem,yr4; uniform float uYear; varying float vOwner; varying vec2 vL; void main(){vec4 w=modelMatrix*vec4(pos4.xyz,1.); vL=(w.xyz-modelMatrix[3].xyz).xz; vOwner=floor(sem.y*255.+.5); gl_Position=projectionMatrix*viewMatrix*w; if(floor(yr4.x*255.+.5)+floor(yr4.y*255.+.5)*256.>uYear)gl_Position=vec4(2.,2.,2.,1.);}`,
+  fragmentShader:`precision highp float; uniform float uMaskLo; varying float vOwner; varying vec2 vL; void main(){int owner=int(vOwner+.5); vec2 c=floor((vec2(vL.x,-vL.y)+2000.)/1000.); int b=owner>0?owner-1:int(c.y)*4+int(c.x); if((owner>0||(c.x>=0.&&c.x<4.&&c.y>=0.&&c.y<4.))&&((int(uMaskLo+.5)>>b)&1)==1)discard;}`,
+  side:THREE.DoubleSide,colorWrite:false,polygonOffset:true,polygonOffsetFactor:1.6,polygonOffsetUnits:2
 });

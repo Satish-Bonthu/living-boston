@@ -163,3 +163,56 @@ The phase-2 tile archive name and checksum are in `tiles.env`. See
 - A separate provider probe returned two aircraft records, nine harbour
   vessel records (newest about 20 minutes old), and a modeled weather sample.
   AISStream and AISHub require credentials; availability is not guaranteed.
+
+## Phase 3 — Sharp city, building-use lens & Physics Lab
+
+Reykjavík now opens with a crisp, wider perspective and no depth-of-field
+blur. Choose **Building use → Sharp city / Miniature** to switch styles.
+Sharp mode uses additional edge smoothing when rendering without MSAA or below display resolution. Settings → High can improve antialiasing and rendering resolution on a
+capable GPU. Near and intermediate meshes preserve detailed footprints
+and fitted gabled roofs; far buildings retain their owning tile so
+switching levels cannot bisect a building at a tile boundary.
+
+The **Building use** toolbar button offers an optional Boston-inspired
+categorical map. Select all categories or highlight just one. Colours
+come from the mapped Overture class/subtype or OSM building tags; known
+landmark parts inherit their building's classification. Unknown records
+are shown in grey, not guessed. The inspector displays the category.
+These categories describe mapped use, not verified contemporary occupancy.
+
+The dedicated **Physics Lab** supports four 808 m × 808 m study windows:
+Hallgrímskirkja, Old Harbour/Harpa, Hlemmur and Öskjuhlíð/Perlan.
+
+- Wind: 8 m rasterized footprint obstacles, a two-dimensional
+  velocity-potential Laplace solver with impermeable solid faces,
+  controllable wind direction/speed, arrows, animated tracers and point
+  probes. The residual/iteration count is displayed. A weather-model
+  sample can initialize the wind inputs when available.
+- Sound: place an ideal source, control reference level at 10 m, source
+  and receiver heights, and frequency. The map combines spherical
+  spreading with an optional approximate single-edge Fresnel screening
+  term for mapped buildings/terrain. Click a receiver point to inspect
+  modelled level and screening.
+
+These are exploratory models, **not validated CFD or acoustic predictions**.
+Wind is inviscid, steady and horizontal, with no turbulence, vertical flow,
+thermal effects or surface drag. Acoustics omit reflections, multiple-edge
+diffraction, ground impedance, atmospheric attenuation and calibrated source
+measurements. Footprints and mapped or estimated heights are imperfect;
+neither field should inform safety, engineering or planning decisions.
+
+Use the **Phase 3 archive** identified by `tiles.env` with this branch.
+Stop the old server first and extract the tar into a new parent directory.
+Point TILES_DIR at that directory (containing `city/`), set CITY=reykjavik
+and run `npm run dev`. No new Node dependencies or local bake are required.
+The Phase 2 branch and data are independent and can still be used.
+
+### Verification
+
+The regenerated city has 1,492,749 detailed building vertices and 239,593
+far vertices. All far vertices carry a valid owning-tile index and no
+far horizontal positions saturate the quantizer. All four wind bases met
+the numerical residual tolerance (0.001 grid units), and 69 tests plus
+the production build passed. Convergence confirms the discretized solver,
+not agreement with real measurements. Exact survey fidelity and performance
+on a user's physical GPU remain unverified.

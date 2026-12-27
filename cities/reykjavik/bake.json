@@ -36,5 +36,6 @@
     "Perlan"
   ],
   "perlan_stylized": true,
-  "scheduled_gtfs": "https://opendata.straeto.is/data/gtfs/gtfs.zip"
+  "scheduled_gtfs": "https://opendata.straeto.is/data/gtfs/gtfs.zip",
+  "crisp_buildings": true
 }

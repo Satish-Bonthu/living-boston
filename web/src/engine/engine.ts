@@ -44,7 +44,7 @@ export class Engine {
   resize() {
     const p = this.canvas.parentElement!, w = Math.max(1, p.clientWidth), h = Math.max(1, p.clientHeight), c = SETTINGS[this.tier], dpr = Math.min(devicePixelRatio, c.dpr);
     const ow = Math.round(w * dpr), oh = Math.round(h * dpr), s = Math.min(1, Math.sqrt((this.pxBudget ?? c.maxPx) / (ow * oh))) * this.scale, iw = Math.max(2, Math.round(ow * s)), ih = Math.max(2, Math.round(oh * s));
-    this.post.samples = c.samples > 2 && iw * ih > 3.3e6 ? 2 : c.samples; /* dense displays need less multisampling */ this.r.setPixelRatio(dpr); this.r.setSize(w, h, false); this.post.sharp = s < 0.99 ? 0.75 : 0.4; this.post.size(iw, ih, ow, oh); this.rig.resize(w, h);
+    this.post.samples = c.samples > 2 && iw * ih > 3.3e6 ? 2 : (this.city.detail && c.samples===0 && !/swiftshader|llvmpipe|software/i.test(this.gpu) && iw*ih<2.2e6 ? 2 : c.samples); /* dense displays need less multisampling */ this.r.setPixelRatio(dpr); this.r.setSize(w, h, false); this.post.sharp = this.city.detail ? (s<.99?.4:.18) : (s < 0.99 ? 0.75 : 0.4); this.post.edgeAA = this.city.detail && (this.post.samples<2 || s<.9)?1:0; this.post.size(iw, ih, ow, oh); this.rig.resize(w, h);
     U.uPx.value = (2 * Math.tan((this.rig.cam.fov * Math.PI) / 360)) / ih; U.uRes.value.set(iw, ih); U.uReflTex.value = this.post.refl.texture;
   }
   /** One line for the settings panel and bug reports. */

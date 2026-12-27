@@ -18,7 +18,7 @@ This archive contains processed 3D geometry, not a survey-grade 3D model.
 Derived attributes, materials, vegetation and height estimates may be stylized.
 Built with the Living Boston engine by Philip Anderson (MIT), original project
 https://github.com/RealMithrandir/living-boston. Reykjavík city configuration by
-Satish Bonthu, https://github.com/Satish-Bonthu/living-boston/tree/reykjavik/phase-2.
+Satish Bonthu, https://github.com/Satish-Bonthu/living-boston/tree/reykjavik/phase-3.
 
 Reproduction: from the branch above, run `CITY=reykjavik npm run bake`
 with the upstream Python dependencies and public data access. Source versions
@@ -40,3 +40,15 @@ may change in a later bake. Do not use for navigation or safety decisions.
   individual service calendars and exceptions. The derived estimates are
   not live vehicle locations. No official endorsement is implied.
   This dataset retains the ASHB licence separately from the map database.
+
+## Phase 3 additions
+
+- Refined footprint and roof triangulation, building-owner indexing for
+  level-of-detail transitions and categorical building-use tags derived
+  from the same Overture and OpenStreetMap source records. Unspecified
+  use remains unknown; mapped tags are not occupancy verification.
+- `physics.json` version 2 includes four 8 m study grids of rasterized
+  building footprints, approximate obstacle heights and terrain, derived
+  from the same source datasets. Heights missing from source are estimated.
+  The wind and acoustic calculations are illustrative numerical models,
+  not validated forecasts or measurements.

@@ -391,7 +391,7 @@ for g, btype, nm, ht, lv, rs in L.get('osm_building', []):
     OB.append((g, g.representative_point(), btype or '', nm or '', h, fl, rs or ''))
 OTREE = STRtree([x[1] for x in OB]) if OB else None
 
-rows = con.execute(f"select height, num_floors, min_height, roof_shape, subtype, class, has_parts, name, wkb from '{GEO}/overture/building.parquet'").fetchall()
+rows = con.execute(f"select height, num_floors, min_height, roof_shape, subtype, class, has_parts, name, wkb, roof_height from '{GEO}/overture/building.parquet'").fetchall()
 bg = shapely.from_wkb([bytes(r[8]) for r in rows]) if rows else np.array([], dtype=object)
 if len(bg):
     bg = shapely.transform(bg, lambda c: np.column_stack(fwd(c[:, 0], c[:, 1])))
@@ -425,18 +425,37 @@ def landmark(nm):
         if rx.search(nm or ''): return sty, tint
     return None
 
+# The display palette is based only on source class/subtype or OSM building type.
+# 0 means unknown: a mapped footprint is not evidence of how it is used.
+USE_GROUPS = [
+    '',
+    'residential house detached semidetached_house apartments apartment terrace bungalow residential_block dormitory cabin dwelling',
+    'commercial retail shop supermarket shopping_mall office offices hotel restaurant cafe marketplace',
+    'education school university college kindergarten research library',
+    'medical hospital clinic healthcare doctors nursing_home',
+    'religious church cathedral chapel abbey mosque synagogue temple monastery shrine place_of_worship',
+    'civic government public courthouse museum theatre theater concert_hall cultural community_centre sports_centre stadium sports_hall entertainment grandstand',
+    'industrial warehouse factory manufacture agricultural farm_auxiliary barn cowshed shed storage_tank stable greenhouse',
+    'transportation transport train_station station airport terminal hangar garage parking utility service infrastructure power water_tower',
+]
+USE = {tag:i for i,g in enumerate(USE_GROUPS) for tag in g.split()}
+def use_class(cls, sub, osm):
+    for k in ((sub,cls,osm) if sub=='residential' else (cls,sub,osm)):
+        if k and str(k).lower() in USE: return USE[str(k).lower()]
+    return 0
+
 def rnd01(x, n): return (math.sin(x * 12.9898 + n * 78.233) * 43758.5453) % 1.0
 class BMesh:
-    def __init__(s): s.p = []; s.a = []; s.i = []; s.n = 0
-    def add(s, v, base, sty, rnd, idx, top, ox, on, tint=0):
-        q = np.empty((len(v), 4), 'i2'); q[:, 0] = np.clip(np.round((v[:, 0] - ox) * Q), -32767, 32767); q[:, 1] = np.clip(np.round(v[:, 2] * Q), -32767, 32767)
-        q[:, 2] = np.clip(np.round(-(v[:, 1] - on) * Q), -32767, 32767); q[:, 3] = np.clip(np.round((v[:, 2] - base) * 8), -32767, 32767)
+    def __init__(s, q=Q): s.p = []; s.a = []; s.sem = []; s.i = []; s.n = 0; s.q = q
+    def add(s, v, base, sty, rnd, idx, top, ox, on, tint=0, use=0, owner=0):
+        q = np.empty((len(v), 4), 'i2'); q[:, 0] = np.clip(np.round((v[:, 0] - ox) * s.q), -32767, 32767); q[:, 1] = np.clip(np.round(v[:, 2] * s.q), -32767, 32767)
+        q[:, 2] = np.clip(np.round(-(v[:, 1] - on) * s.q), -32767, 32767); q[:, 3] = np.clip(np.round((v[:, 2] - base) * 8), -32767, 32767)
         a = np.tile(np.array([sty, int(rnd * 255), min(255, int(round(top - base))), tint], 'u1'), (len(v), 1))
-        s.p.append(q); s.a.append(a); s.i.append(np.asarray(idx, 'i8').reshape(-1) + s.n); s.n += len(v)
+        s.p.append(q); s.a.append(a); s.sem.append(np.tile(np.array([use, owner, 0, 0], 'u1'), (len(v), 1))); s.i.append(np.asarray(idx, 'i8').reshape(-1) + s.n); s.n += len(v)
     def secs(s, pre=''):
         if not s.n: return {}
         i = np.concatenate(s.i).astype('u4'); i = i.astype('u2') if s.n < 65536 else i
-        return {pre + 'p': np.concatenate(s.p), pre + 'a': np.concatenate(s.a), pre + 'i': i}
+        return {pre + 'p': np.concatenate(s.p), pre + 'a': np.concatenate(s.a), pre + 'sem': np.concatenate(s.sem), pre + 'i': i}
 def extrude(p, z0, z1, below=4.0):
     ext = [np.asarray(shapely.geometry.polygon.orient(p).exterior.coords)[:-1, :2]] + [np.asarray(r.coords)[:-1, :2] for r in shapely.geometry.polygon.orient(p).interiors]
     V, I, n = [], [], 0
@@ -448,6 +467,39 @@ def extrude(p, z0, z1, below=4.0):
         A = v[t]; cr = (A[:, 1, 0] - A[:, 0, 0]) * (A[:, 2, 1] - A[:, 0, 1]) - (A[:, 1, 1] - A[:, 0, 1]) * (A[:, 2, 0] - A[:, 0, 0]); t = np.where((cr < 0)[:, None], t[:, ::-1], t)
         V.append(np.column_stack([v, np.full(len(v), z1)])); I.append(t + n)
     return np.concatenate(V), np.concatenate([x.reshape(-1) for x in I])
+def fitted_gable(p, base, eave, top, below=4.0):
+    """Triangulate a piecewise planar roof inside the mapped footprint, including holes.
+    No enclosing OBB roof can overhang or cut off a concave building.
+    """
+    from shapely.ops import split
+    o = obb(p)
+    if o is None or top <= eave: return extrude(p, base, top, below)
+    c=o[0]; direction=c[1]-c[0]; direction=direction/np.linalg.norm(direction)
+    normal=np.array([-direction[1],direction[0]]); mid=c.mean(0); half=max(.05,o[2]/2)
+    def roofz(coords): return eave+(top-eave)*np.maximum(0.,1.-np.abs((coords-mid)@normal)/half)
+    def ring_coords(q):
+        q=shapely.geometry.polygon.orient(q)
+        return [np.asarray(q.exterior.coords)[:-1,:2]]+[np.asarray(r.coords)[:-1,:2] for r in q.interiors]
+    # Insert ridge intersection into side-wall boundary too, avoiding a gap at the gable ends.
+    V=[]; I=[]; n=0
+    for r in ring_coords(p):
+        rr=[]
+        for i,a in enumerate(r):
+            b=r[(i+1)%len(r)]; da=(a-mid)@normal; db=(b-mid)@normal
+            rr.append(a)
+            if da*db< -1e-12: rr.append(a+(b-a)*da/(da-db))
+        r=np.asarray(rr); k=len(r); t=(np.arange(k)+1)%k; idx=np.arange(k)
+        V.extend([np.column_stack([r,np.full(k,base-below)]),np.column_stack([r,roofz(r)])])
+        I.append(np.column_stack([n+idx,n+t,n+k+idx,n+t,n+k+t,n+k+idx]).reshape(-1)); n+=2*k
+    line=shapely.LineString([mid-direction*o[1]*2,mid+direction*o[1]*2])
+    try: pieces=list(polys(split(p,line)))
+    except Exception: return extrude(p,base,top,below)
+    for piece in pieces:
+        rings=ring_coords(piece); v=np.concatenate(rings)
+        tri=earcut.triangulate_float64(v,np.cumsum([len(r) for r in rings]).astype('u4'))
+        if len(tri): V.append(np.column_stack([v,roofz(v)])); I.append(tri+n); n+=len(v)
+    return np.concatenate(V),np.concatenate(I)
+
 def obb(p):
     r = shapely.minimum_rotated_rectangle(p)
     if r.geom_type != 'Polygon': return None
@@ -464,6 +516,7 @@ def gable(c, z0, eave, ridge, hip, below=4.0):
 
 # Opt-in, map-derived landmark parts. Match one Overture parent to each named OSM outline.
 # Only replace a parent when explicit, valid parts cover most of its mapped footprint.
+CRISP = bool(BAKE.get('crisp_buildings', False))
 DETAIL = {}
 if BAKE.get('detailed_buildings'):
     ptree = STRtree([p for p, _ in L.get('part', [])])
@@ -497,7 +550,31 @@ if BAKE.get('detailed_buildings'):
     for j,(x,n) in enumerate(cent):
         if abs(x-777)<480 and abs(n+544)<480 and BAREA[j]>=50:
             obstacles.append([round(float(x),1),round(float(-n),1),round(float(math.sqrt(BAREA[j]/math.pi)),1)])
-    json.dump({'center':[777,544],'radius':400,'obstacles':obstacles},open(f'{OUT}/physics.json','w'),separators=(',',':'))
+    phys={'center':[777,544],'radius':400,'obstacles':obstacles}
+    if CRISP:
+        # Rasterized mapped footprints and terrain. Each cell contains building height in metres,
+        # including mapped landmark parts; missing heights use source floors or the stated 8 m estimate.
+        grid_n=101; step=8; districts=[]; btree=STRtree(bg)
+        for ident,label,cx,cz in [('church','Hallgrímskirkja',777,544),('harbour','Old Harbour / Harpa',320,-490),('hlemmur','Hlemmur',1400,160),('perlan','Öskjuhlíð / Perlan',1148,1935)]:
+            x0=cx-step*(grid_n-1)/2; z0=cz-step*(grid_n-1)/2
+            extent=box(x0-step/2,-z0-(grid_n-.5)*step,x0+(grid_n-.5)*step,-z0+step/2)
+            transform=Affine(step,0,x0-step/2,0,-step,-z0+step/2)
+            items=[]
+            for j in btree.query(extent,predicate='intersects'):
+                if j in DETAIL:
+                    for poly,lo,hi,shape,rise in DETAIL[j][2]: items.append((poly,float(hi)))
+                else:
+                    ht,fl,*_=rows[j]
+                    # Prefer explicit height; otherwise use floors or a clearly documented constant.
+                    h=float(ht) if ht and ht>2 else float(fl)*3.2+1.2 if fl and fl>0 else 8.
+                    items.append((bg[j],float(np.clip(h,2.6,120))))
+            items.sort(key=lambda v:v[1])
+            top=rasterize(items,out_shape=(grid_n,grid_n),transform=transform,fill=0,dtype='float32',all_touched=False)
+            xx,zz=np.meshgrid(x0+np.arange(grid_n)*step,z0+np.arange(grid_n)*step)
+            ground=height(xx,-zz)
+            districts.append(dict(id=ident,label=label,x0=x0,z0=z0,n=grid_n,step=step,building=np.round(top,1).ravel().tolist(),ground=np.round(ground,1).ravel().tolist()))
+        phys.update(v=2,districts=districts)
+    json.dump(phys,open(f'{OUT}/physics.json','w'),separators=(',',':'))
 
 
 def cap_mesh(p, lo, eave, top, shape):
@@ -505,7 +582,7 @@ def cap_mesh(p, lo, eave, top, shape):
     # radial rings approximate dome or pyramidal roof. Walls retain the exact outline.
     o = obb(p)
     if shape == 'gabled' and o and p.area/o[3] >= .85:
-        return gable(o[0], lo, eave, top, 0., 0.)
+        return fitted_gable(p,lo,eave,top,0.) if CRISP else gable(o[0], lo, eave, top, 0., 0.)
     if shape in ('dome', 'pyramidal', 'gabled', 'hipped') and top > eave and p.area > 1.:
         v, t = extrude(p, lo, eave, 0.)
         r = np.asarray(shapely.geometry.polygon.orient(p).exterior.coords)[:-1,:2]
@@ -554,9 +631,12 @@ CANOPY_DENSITY = {'wood': 18.0, 'park': 28.0, 'reserve': 34.0, 'golf': 48.0, 'sc
 
 def building_tile(tx, ty):
     x0, n0 = tx * TILE, ty * TILE; ox, on = x0 + 500, n0 + 500; bx = box(x0, n0, x0 + TILE, n0 + TILE)
-    B, M = BMesh(), BMesh(); names = {}; info = []; tall = []
+    B, M = BMesh(), BMesh(); names = {}; info = []; uses = []; tall = []
+    owner = 1 + (ty % 4) * 4 + tx % 4
     bld_geoms = []
-    def emit_mid(foot, z0, top, sty, r, tint=0):
+    def emit_mid(foot, z0, top, sty, r, tint=0, use=0, exact=None):
+        if CRISP and exact is not None:
+            v,i=exact; M.add(v,z0,sty,r,i,top,ox,on,tint,use,owner); tall.append((v,z0,sty,r,i,top,foot.area,tint,use,owner)); return
         o = obb(foot)
         if o is None: return
         c, a, b, ar = o
@@ -565,22 +645,23 @@ def building_tile(tx, ty):
             s = foot.simplify(2.5)
             if not s.is_valid or s.geom_type != 'Polygon': s = Polygon(c)
             v, i = extrude(Polygon(s.exterior), z0, top, 3)
-        M.add(v, z0, sty, r, i, top, ox, on, tint); tall.append((v, z0, sty, r, i, top, foot.area, tint))
-    def rec(x_0, n_0, x_1, n_1, z0, top, name):
+        M.add(v, z0, sty, r, i, top, ox, on, tint,use,owner); tall.append((v, z0, sty, r, i, top, foot.area, tint,use,owner))
+    def rec(x_0, n_0, x_1, n_1, z0, top, name, use=0):
         k = 0
         if name: k = names.setdefault(name, len(names) + 1)
-        info.append([round((x_0 - ox) * 4), round((n_0 - on) * 4), round((x_1 - ox) * 4), round((n_1 - on) * 4), round(z0 * 4), round(top * 4), k])
+        info.append([round((x_0 - ox) * 4), round((n_0 - on) * 4), round((x_1 - ox) * 4), round((n_1 - on) * 4), round(z0 * 4), round(top * 4), k]); uses.append(use)
 
     ks = BYT.get((tx, ty), [])
     for k in ks:
-        hgt, fl, minh, rs, sub, cls, parts, name, _ = rows[k]; g = bg[k]; x, n = cent[k]
+        hgt, fl, minh, rs, sub, cls, parts, name, _, roof_height = rows[k]; g = bg[k]; x, n = cent[k]
         if BAREA[k] < 12: continue
         bld_geoms.append(g)
         if k in DETAIL:
             nm, outline, parts = DETAIL[k]
             c = shapely.get_coordinates(outline)
             base = float(height(c[:,0],c[:,1]).min())
-            rec(*outline.bounds, base, base+max(x[2] for x in parts), nm)
+            use=use_class(cls,sub,''); use=use or (5 if nm=='Hallgrímskirkja' else 6 if nm in ('Harpa','Perlan') else 0)
+            rec(*outline.bounds, base, base+max(x[2] for x in parts), nm,use)
             for foot, lo, hi, shape, rise in parts:
                 for p in polys(foot):
                     if not p.is_valid or p.area < .4: continue
@@ -590,11 +671,11 @@ def building_tile(tx, ty):
                     z0, top = base+lo, base+hi
                     eave = max(z0, top-rise) if rise > 0 else top
                     v, t = cap_mesh(p, z0, eave, top, shape)
-                    B.add(v,z0,sty,r,t,top,ox,on,tint)
+                    B.add(v,z0,sty,r,t,top,ox,on,tint,use,owner)
                     # Preserve the silhouette at intermediate LOD, including tower and dome.
-                    if p.area >= 5:
-                        M.add(v,z0,sty,r,t,top,ox,on,tint)
-                        tall.append((v,z0,sty,r,t,top,p.area,tint))
+                    if CRISP or p.area >= 5:
+                        M.add(v,z0,sty,r,t,top,ox,on,tint,use,owner)
+                        tall.append((v,z0,sty,r,t,top,p.area,tint,use,owner))
             continue
         osm_h, osm_fl, osm_nm, osm_ty = None, None, '', ''
         if OTREE is not None:
@@ -607,6 +688,7 @@ def building_tile(tx, ty):
                 if fl_ and (osm_fl is None or fl_ > osm_fl): osm_fl = fl_
         nm = name or osm_nm or ''
         bcls = cls or osm_ty or ''
+        use=use_class(cls,sub,osm_ty)
         h = float(hgt) if (hgt and hgt > 2) else osm_h
         floors = fl or osm_fl
         if h is None and floors: h = float(floors) * 3.2 + 1.2
@@ -628,26 +710,35 @@ def building_tile(tx, ty):
             sty_name, tint = lm if lm else (style(hood, h, area, bcls, sub or '', r), 0)
             sty = STY[sty_name]; o = obb(p)
             if o is None: continue
-            rec(*p.bounds, z0, z0 + h, nm)
+            rec(*p.bounds, z0, z0 + h, nm,use)
             pitched = (sty in (0, 1, 3) and area < 500 and o[3] and area / o[3] > 0.58 and 4.0 < h < 14.5 and o[2] > 3.8 and tint == 0)
-            if pitched:
+            if CRISP:
+                ps=p.simplify(.12,preserve_topology=True)
+                if not ps.is_valid or ps.geom_type!='Polygon': ps=p
+                mapped_pitch=(rs or '').lower() in ('gabled','gable','hipped','half-hipped','hip')
+                if (pitched or mapped_pitch) and h>3 and o[2]>2:
+                    rise=min(float(roof_height) if roof_height and 0<float(roof_height)<h else min(o[2]*.35,h*.36,3.6),h-2.0)
+                    v,t=fitted_gable(ps,z0,z0+h-rise,z0+h)
+                else: v,t=extrude(ps,z0,z0+h)
+                B.add(v,z0,sty,r,t,z0+h,ox,on,tint,use,owner)
+            elif pitched:
                 rise = min(o[2] * .38, h * .38, 3.6) * (0.65 + r * .35); rise = min(rise, max(1.0, h - 2.6)); hip = 0.0 if r < .65 else min(.28, o[2] / o[1] * .38)
                 ps = p.simplify(0.6)
                 if area / o[3] > 0.82: v, t = gable(o[0], z0, z0 + h - rise, z0 + h, hip)
                 else:
                     v, t = extrude(ps if ps.geom_type == 'Polygon' and ps.is_valid else p, z0, z0 + h - rise); v1, t1 = gable(o[0] * .86 + o[0].mean(0) * .14, z0, z0 + h - rise - .1, z0 + h, hip, 0); t = np.concatenate([t, t1 + len(v)]); v = np.concatenate([v, v1])
-                B.add(v, z0, sty, r, t, z0 + h, ox, on, tint)
+                B.add(v, z0, sty, r, t, z0 + h, ox, on, tint,use,owner)
             else:
                 ps = p.simplify(0.35)
                 if ps.geom_type != 'Polygon' or not ps.is_valid: ps = p
-                v, t = extrude(ps, z0, z0 + h); B.add(v, z0, sty, r, t, z0 + h, ox, on, tint)
-            emit_mid(p, z0, z0 + (h if sty else h * .9), sty, r, tint)
+                v, t = extrude(ps, z0, z0 + h); B.add(v, z0, sty, r, t, z0 + h, ox, on, tint,use,owner)
+            emit_mid(p, z0, z0+h if CRISP else z0 + (h if sty else h*.9),sty,r,tint,use,(v,t) if CRISP else None)
 
     out = None
     if B.n:
         nl = [''] * (len(names) + 1)
         for k, v in names.items(): nl[v] = k
-        write(f'{OUT}/b/{tx}_{ty}.bin', {'names': nl}, {**B.secs(), 'info': np.clip(np.array(info), -32767, 32767).astype('i2')})
+        write(f'{OUT}/b/{tx}_{ty}.bin', {'names': nl}, {**B.secs(), 'info': np.clip(np.array(info), -32767, 32767).astype('i2'), 'use':np.array(uses,dtype='u1')})
         if M.n: write(f'{OUT}/m/{tx}_{ty}.bin', {}, M.secs())
         out = (tx, ty, B.n, M.n)
 
@@ -707,7 +798,7 @@ def building_tile(tx, ty):
         la[:, 1] = np.clip(np.round(z * Q), -32767, 32767)
         la[:, 2] = np.clip(np.round(-(li[:, 1] - on) * Q), -32767, 32767)
     if len(tr) or len(la): write(f'{OUT}/t/{tx}_{ty}.bin', {}, {'t': tr if len(tr) else None, 'l': la if len(la) else None})
-    keep = [t for t in tall if t[5] - t[1] > 10 or t[6] > 320]
+    keep = [t for t in tall if t[5]-t[1]>10 or t[6]>320]
     return (tx, ty, B.n, M.n, len(tr), len(la), keep)
 
 def run(job):
@@ -737,9 +828,9 @@ if __name__ == '__main__':
                 if tn or ln: man['t'].append((tx, ty))
                 far[(math.floor(tx / 4), math.floor(ty / 4))] += keep
     for (tx, ty), items in far.items():
-        B = BMesh(); ox, on = tx * 4000 + 2000, ty * 4000 + 2000
-        for v, z0, sty, r, i, top, a, tint in items: B.add(v, z0, sty, r, i, top, ox, on, tint)
-        if B.n: write(f'{OUT}/l/{tx}_{ty}.bin', {}, B.secs()); man['l'].append((tx, ty)); tot['lv'] += B.n
+        B = BMesh(q=8 if CRISP else Q); ox, on = tx * 4000 + 2000, ty * 4000 + 2000
+        for v, z0, sty, r, i, top, a, tint,use,owner in items: B.add(v,z0,sty,r,i,top,ox,on,tint,use,owner)
+        if B.n: write(f'{OUT}/l/{tx}_{ty}.bin', {'q':B.q}, B.secs()); man['l'].append((tx, ty)); tot['lv'] += B.n
     # A place always has buildings. Zero vertices means the Overture clip or the frame transform is
     # wrong, and an empty city ships silently otherwise.
     if not tot['bv']:
@@ -754,6 +845,6 @@ if __name__ == '__main__':
         if name and c <= 5:
             p = g.interpolate(.5, normalized=True); k = (name, round(p.x / 2500), round(p.y / 2500))
             if k not in st or g.length > st[k][2]: st[k] = (round(p.x), round(p.y), g.length)
-    json.dump(dict(lat0=LAT0, lon0=LON0, mLat=M_LAT, mLon=M_LON, tile=TILE, cell=CELL, gx0=GX0, gn0=GN0, gw=GW, gh=GH, mats=list(MAT), styles=list(STY), tiles=man, hoods=hd, built=time.strftime('%Y-%m-%d'), city=CITY_ID), open(f'{OUT}/meta.json', 'w'), separators=(',', ':'))
+    json.dump(dict(lat0=LAT0, lon0=LON0, mLat=M_LAT, mLon=M_LON, tile=TILE, cell=CELL, gx0=GX0, gn0=GN0, gw=GW, gh=GH, mats=list(MAT), styles=list(STY), tiles=man, hoods=hd, built=time.strftime('%Y-%m-%d'), city=CITY_ID,buildingUse=bool(CRISP),buildingOwner=bool(CRISP)), open(f'{OUT}/meta.json', 'w'), separators=(',', ':'))
     json.dump(dict(places=places, poi=poi, streets=[[k[0], v[0], v[1]] for k, v in st.items()]), open(f'{OUT}/places.json', 'w'), separators=(',', ':'))
     log('done', dict(tot), {k: len(v) for k, v in man.items()})

@@ -52,3 +52,13 @@ input[type=search]{width:100%;padding:8px 0;border-bottom:1px solid var(--line);
 .north-hud p{margin:4px 0}.north-hud button{margin-top:6px;margin-right:12px;color:var(--acc)}
 .north-range{display:grid;grid-template-columns:1fr auto;gap:5px;align-items:center;margin:10px 0;font-size:12px}.north-range input{grid-column:1/-1;width:100%}.north-scale{display:grid;grid-template-columns:repeat(2,1fr);gap:5px;color:#ffbd75;font-size:12px}
 @media(max-width:760px){.north-hud{bottom:100px;max-width:calc(100vw - 32px);font-size:11px}.north-hud p{margin:2px 0}}
+
+/* Reykjavík analysis tools: persistent compact legends, map controls and swatches. */
+.city-legend,.physics-hud{position:absolute;left:16px;top:115px;max-width:275px;box-sizing:border-box;background:var(--bg);color:var(--ink);padding:12px 14px;border-radius:12px;font-size:12px;z-index:4;pointer-events:auto}
+.physics-hud{top:auto;bottom:116px;max-width:330px;width:calc(100vw - 32px)}
+.legend-head{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:8px}.legend-head button{font-size:18px;line-height:1;color:var(--acc);min-width:22px}
+.legend-items{display:grid;gap:5px;margin:6px 0 9px}.legend-items span,.use-choices button{display:flex;align-items:center;gap:8px}.legend-items i,.use-choices i{width:10px;height:10px;flex:none;border-radius:3px}
+.city-legend small,.physics-hud small{display:block;color:var(--dim);font-size:11px;line-height:1.4}.use-choices{display:grid;grid-template-columns:1fr;gap:4px;margin:8px 0}.use-choices button{text-align:left;padding:7px 9px;background:#ffffff09;border-radius:6px;font-size:12px}.use-choices button.on{background:var(--acc);color:#141d24}.use-choices button:disabled{opacity:.45}
+.phys-select{color:var(--ink);background:#222e3a;border:1px solid #ffffff23;border-radius:8px;padding:8px;width:100%;margin:6px 0 10px}.phys-select-label{display:block;font-size:12px}.phys-check{display:flex;align-items:center;gap:8px;margin:9px 0;font-size:12px}.phys-check input{accent-color:var(--acc)}
+.physics-ramp{height:10px;border-radius:5px;margin:9px 0 4px}.physics-ticks{display:flex;justify-content:space-between;font-size:11px;margin-bottom:9px}.physics-readout,.phys-readout{font-size:12px;font-variant-numeric:tabular-nums;color:var(--acc);margin:6px 0}
+@media(max-width:760px){.city-legend{top:94px;max-width:190px;padding:8px;max-height:35vh;overflow-y:auto;font-size:10px}.physics-hud{bottom:125px;max-width:230px;padding:9px}.legend-items{gap:3px}.rail{flex-wrap:wrap;max-width:calc(100vw - 24px)}}
