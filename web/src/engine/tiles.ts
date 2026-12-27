@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { U } from './env.ts';
+import { CITY } from '../../../shared/city.ts';
 import { groundMaterial } from './ground.ts';
 import { buildingMaterial, depthMaterial, buildingDepthFar } from './buildings.ts';
 import { waterMaterial, shore } from './water.ts';
@@ -11,16 +12,16 @@ export interface CityMeta {
   tiles: Record<'g' | 'f' | 'b' | 'm' | 'l' | 't', [number, number][]>; hoods: { n: string; x: number; y: number; a: number; r: [number, number][] }[]; styles: string[]; buildingUse?:boolean; buildingOwner?:boolean;
 }
 type Decoded = { head: any; s: Sections; bytes: number };
-interface Tile { key: string; kind: string; tx: number; ty: number; cx: number; cz: number; state: 0 | 1 | 2 | 3; objs: THREE.Object3D[]; used: number; info?: Int16Array; uses?:Uint8Array; names?: string[]; bytes: number; wantT: number; fails: number }
+interface Tile { key: string; kind: string; tx: number; ty: number; cx: number; cz: number; state: 0 | 1 | 2 | 3; objs: THREE.Object3D[]; used: number; info?: Int16Array; uses?:Uint8Array; traffic?:Float32Array; names?: string[]; bytes: number; wantT: number; fails: number }
 
 /** normalized int16 -> metres */
 const SC = 32767 / 16;
 /** Free the CPU copy once the GPU has it; a lost context reloads the page. */
 function once<T extends THREE.BufferAttribute>(a: T): T { a.onUpload(function (this: any) { this.array = null; } as any); return a; }
-function geom(p: Int16Array, a: Uint8Array, i: Uint16Array | Uint32Array, r: number, sem?:Uint8Array, scale=SC): THREE.BufferGeometry {
+function geom(p: Int16Array | Float32Array, a: Uint8Array, i: Uint16Array | Uint32Array, r: number, sem?:Uint8Array, scale=SC): THREE.BufferGeometry {
   // normalized formats only: SSCALED/USCALED have no native D3D/Metal equivalent and get converted on the CPU
   const g = new THREE.BufferGeometry();
-  g.setAttribute('pos4', once(new THREE.BufferAttribute(p, 4, true)));
+  g.setAttribute('pos4', once(new THREE.BufferAttribute(p, 4, p instanceof Int16Array)));
   g.setAttribute('attr', once(new THREE.BufferAttribute(a, 4, true))); g.setIndex(once(new THREE.BufferAttribute(i, 1)));
   if(sem)g.setAttribute('sem',once(new THREE.BufferAttribute(sem,4,true)));
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 40 / scale, 0), r / scale);
@@ -37,14 +38,15 @@ export class City {
   private mats = { base: groundMaterial('base'), overlay: groundMaterial('overlay'), structure: groundMaterial('structure'), far: groundMaterial('far'), farov: groundMaterial('faroverlay'), bld: buildingMaterial(false), bldFar: buildingMaterial(true), water: waterMaterial('inland'), waterFar: waterMaterial('far'), sea: waterMaterial('sea') };
   private treeGeo = [treeGeometry(1), treeGeometry(0)];
   quality = 1; detail = false; showTrees = true; frame = 0; /** counts tiles built, so dependants know the city changed */ built = 0; sea!: THREE.Mesh; loadedOnce = false; pending = 0;
+  trafficTiles:{cx:number;cz:number;lanes:Float32Array}[]=[];
   casters: THREE.Object3D[] = []; /** street lamps, for the water to reflect */ lights: THREE.Object3D[] = [];
   /** bytes of decoded tiles kept on the GPU */
   budget = 260e6;
 
   private workers: Worker[] = []; private jobs = new Map<number, { ok: (d: Decoded) => void; no: (e: unknown) => void }>(); private jid = 0;
-  private decode(url: string): Promise<Decoded> {
+  private decode(url: string,t:Tile): Promise<Decoded> {
     if (!this.workers.length) for (let i = 0; i < Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 4) - 1)); i++) { const w = new Worker(new URL('./tile.worker.ts', import.meta.url), { type: 'module' }); w.onmessage = (e) => { const j = this.jobs.get(e.data.id); this.jobs.delete(e.data.id); if (e.data.error) j?.no(e.data.error); else j?.ok(e.data); }; this.workers.push(w); }
-    return new Promise((ok, no) => { const id = ++this.jid; this.jobs.set(id, { ok, no }); this.workers[id % this.workers.length].postMessage({ id, url: new URL(url, location.href).href }); });
+    return new Promise((ok, no) => { const id = ++this.jid; this.jobs.set(id, { ok, no }); const repair=CITY.id==='reykjavik'&&t.kind==='g',neighbours:{dx:number;dz:number;url:string}[]=[];if(repair)for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){if(!dx&&!dz)continue;const x=t.tx+dx,y=t.ty-dz;if(this.have.g?.has(x+'_'+y))neighbours.push({dx,dz,url:new URL('/city/g/'+x+'_'+y+'.bin?v='+this.version,location.href).href});}this.workers[id % this.workers.length].postMessage({ id, url: new URL(url, location.href).href,repair,neighbours }); });
   }
   async init(onProgress: (s: string) => void) {
     this.meta = await (await fetch('/city/meta.json', { cache: 'no-cache' })).json(); this.version = this.meta.v ?? this.meta.built;
@@ -84,6 +86,7 @@ export class City {
     const masked = (o: THREE.Mesh, which: 'gmask' | 'bmask') => { o.onBeforeRender = (_r, _s, _c, _g, mat: any) => { if (!mat.uniforms?.uMaskLo) return; mat.uniforms.uMaskLo.value = (t as any)[which] ?? 0; mat.uniformsNeedUpdate = true; }; };
     const R = t.kind === 'f' || t.kind === 'l' ? 2900 : 740;
     if (t.kind === 'g') {
+      t.traffic=s.traffic;
       if (s.bp) add(new THREE.Mesh(geom(s.bp, s.ba, s.bi, R), this.mats.base), 0);
       if (s.wp) { add(new THREE.Mesh(geom(s.wp, s.wa, s.wi, R), this.mats.water), 4); (t as any).wet = Math.abs(this.height(t.cx, t.cz) - 2) < 6; }
       if (s.op) add(new THREE.Mesh(geom(s.op, s.oa, s.oi, R), this.mats.overlay), 1);
@@ -119,7 +122,7 @@ export class City {
       const t = this.queue.shift()!;
       if (this.frame - t.used > 90) { t.state = 0; continue; }
       this.inflight++;
-      this.decode(`/city/${t.kind}/${t.tx}_${t.ty}.bin?v=${this.version}`)
+      this.decode(`/city/${t.kind}/${t.tx}_${t.ty}.bin?v=${this.version}`,t)
         .then((d) => this.ready.push(() => { this.build(t, d); t.state = 2; this.built++; }))
         .catch(() => { t.fails++; setTimeout(() => { t.state = 0; }, Math.min(30000, 1000 * 2 ** t.fails)); })
         .finally(() => { this.inflight--; });
@@ -134,7 +137,7 @@ export class City {
     const pxScale = Math.tan((cam.fov * Math.PI) / 360) * 2, q = this.quality, sph = new THREE.Sphere();
     const NEAR_G = (3300 * q) / pxScale, FULL = (this.detail?Math.max(2100*q,2200):2100*q) / pxScale, MID = (6400 * (this.detail?Math.max(q,.55):q)) / pxScale, TREE = (2700 * q) / pxScale, TREE1 = (1000 * q) / pxScale; let water = false;
     for (const t of this.tiles.values()) if (t.state === 2) for (const o of t.objs) o.visible = false;
-    const gmask = new Map<string, number>(), bmask = new Map<string, number>(); this.casters.length = 0; this.lights.length = 0;
+    const gmask = new Map<string, number>(), bmask = new Map<string, number>(); this.casters.length = 0; this.lights.length = 0;this.trafficTiles.length=0;
     const cp = cam.position; let miss = 0;
     const X0 = this.meta.gx0 / 1000, X1 = X0 + (this.meta.gw - 1) / 32, Y0 = this.meta.gn0 / 1000, Y1 = Y0 + (this.meta.gh - 1) / 32;
     // near tiles in a window around the focus
@@ -145,7 +148,7 @@ export class City {
       sph.center.set(cx, 60, cz); sph.radius = 800; const vis = frustum.intersectsSphere(sph); sph.radius=1150;const bVis=frustum.intersectsSphere(sph); sph.radius = 1500; const nearVis = vis || frustum.intersectsSphere(sph);
       if (!nearVis) continue;
       const pk = `${Math.floor(tx / 4)}_${Math.floor(ty / 4)}`, bit = 2 ** ((((ty % 4) + 4) % 4) * 4 + (((tx % 4) + 4) % 4)), pri = d + (vis ? 0 : 1e5);
-      if (d < NEAR_G) { const g = this.get('g', tx, ty); if (g) { this.want(g, pri); if (g.state === 2) { if (vis) { this.show(g, true); if ((g as any).wet) water = true; gmask.set(pk, (gmask.get(pk) ?? 0) + bit); } } else if (vis) miss++; } }
+      if (d < NEAR_G) { const g = this.get('g', tx, ty); if (g) { this.want(g, pri); if (g.state === 2) { if (vis) { this.show(g, true); if(g.traffic?.length)this.trafficTiles.push({cx:g.cx,cz:g.cz,lanes:g.traffic}); if ((g as any).wet) water = true; gmask.set(pk, (gmask.get(pk) ?? 0) + bit); } } else if (vis) miss++; } }
       const full = d < FULL, b = full ? this.get('b', tx, ty) : null, m = this.get('m', tx, ty); this.want(b, pri + 50); let shown: Tile | null = null;
       if (b && b.state === 2) shown = b; else { this.want(m, pri + 20); if (m && m.state === 2) shown = m; else if (full === false) { const b2 = this.tiles.get(`b${tx}_${ty}`); if (b2?.state === 2) shown = b2; } if (vis && (full ? b : m && !shown)) miss++; }
       if(shown){shown.used=this.frame;if(bVis){bmask.set(pk,(bmask.get(pk)??0)+bit);for(const o of shown.objs){o.visible=true;this.casters.push(o);}}}
@@ -168,7 +171,7 @@ export class City {
   }
   private evict() {
     const list = [...this.tiles.values()].filter((t) => t.state === 2 && t.kind !== 'f' && t.kind !== 'l').sort((a, b) => a.used - b.used); let bytes = list.reduce((s, t) => s + t.bytes, 0); const cap = this.budget * Math.min(1, this.quality);
-    for (const t of list) { if (bytes < cap || this.frame - t.used < 240) break; bytes -= t.bytes; for (const o of t.objs) { this.group.remove(o); (o as THREE.Mesh).geometry.dispose(); } t.objs = []; t.state = 0; t.info = undefined; t.uses=undefined; }
+    for (const t of list) { if (bytes < cap || this.frame - t.used < 240) break; bytes -= t.bytes; for (const o of t.objs) { this.group.remove(o); (o as THREE.Mesh).geometry.dispose(); } t.objs = []; t.state = 0; t.info = undefined; t.uses=undefined;t.traffic=undefined; }
   }
   /** March a ray through building boxes of loaded tiles. Returns the first building hit; its id is the tile and the record's place in it. */
   // ---- the city in a chosen year. A city may bake, beside its tiles, the year of the building each vertex belongs to

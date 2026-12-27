@@ -27,14 +27,14 @@ void main(){
     if(tint==9){wall=vec3(.91,.90,.85);roof=vec3(.73,.75,.73);}
     if(tint==2){wall=vec3(.29,.42,.49);roof=vec3(.38,.48,.52);}
     if(uStudioLook>1.5){wall=mix(vec3(.58,.63,.65),vec3(.79,.80,.79),r);roof=mix(vec3(.46,.51,.54),vec3(.65,.68,.68),r2);}
-    vec3 alb=mix(wall,roof,smoothstep(.26,.40,N.y));
+    vec3 alb=mix(wall,roof,smoothstep(.26,.40,N.y));float recess=0.;
     // Muted facade recesses only when larger than a screen pixel. No random textures.
     if(N.y<.26&&uStudioLook<1.5&&st!=8&&tint!=9){
       float along=dot(vP.xz,normalize(vec2(-N.z,N.x)+vec2(.0001)));
       float win=(1.-smoothstep(.21,.21+px/2.8,abs(fract(along/2.8+.13)-.5)))*(1.-smoothstep(.22,.22+px/3.1,abs(fract(vP.y/3.1)-.52)));
-      alb=mix(alb,alb*vec3(.56,.65,.70),win*(1.-smoothstep(.40,1.0,px))*.62);
+      recess=win*(1.-smoothstep(.40,1.0,px));alb=mix(alb,alb*vec3(.52,.62,.70),recess*.66);
     }
-    gl_FragColor=vec4(modelFog(modelLight(alb,N,vW),vW,cameraPosition),1.);return;
+    vec3 c=modelLight(alb,N,vW);if(uStudioLook<1.5){float fr=pow(1.-max(0.,dot(N,V)),4.);c+=vec3(.31,.43,.50)*recess*(.06+.25*fr);c*=mix(.84,1.,smoothstep(0.,3.5,vH));}gl_FragColor=vec4(modelFog(c,vW,cameraPosition),1.);return;
   }
   vec3 wall,roof; float fh=3.3, ww=2.6, wf=.46, wfh=.5; float glass=0.;
   if(st==0){ wall=pick(vec3(.72,.69,.60),vec3(.62,.64,.60),vec3(.76,.72,.65),vec3(.50,.55,.57),r); wall=mix(wall,pick(vec3(.62,.47,.36),vec3(.66,.60,.42),vec3(.44,.50,.43),vec3(.80,.79,.75),r2),step(.55,r3)); roof=pick(vec3(.30,.28,.27),vec3(.37,.33,.30),vec3(.34,.35,.36),vec3(.42,.34,.29),r2); fh=2.9; ww=2.9; wf=.3; wfh=.42; }

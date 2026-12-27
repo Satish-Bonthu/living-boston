@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { U, makeNoise } from './env.ts';
+import { RoadTraffic } from './traffic.ts';
+import { CITY } from '../../../shared/city.ts';
 import { City } from './tiles.ts';
 import { CameraRig } from './camera.ts';
 import { Post } from './post.ts';
@@ -12,6 +14,7 @@ export class SoftwareOnly extends Error {}
 /** Renderer, shadow pass and frame loop. Knows nothing about data. */
 export type Appearance='live'|'model';
 export class Engine {
+  traffic:RoadTraffic|null=null;
   appearance:Appearance='live';analysisLook=false;
   get studioLook(){return this.analysisLook?2:this.appearance==='model'?1:0;}
   setAppearance(look:Appearance,persist=true){this.appearance=look;if(persist)try{localStorage.setItem('lb.appearance',JSON.stringify(look));}catch{}this.syncLook();}
@@ -40,7 +43,7 @@ export class Engine {
   constructor(public canvas: HTMLCanvasElement, allowSoftware = false) {
     this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: false }); this.r.autoClear = false; this.r.outputColorSpace = THREE.LinearSRGBColorSpace; this.r.toneMapping = THREE.NoToneMapping; this.r.info.autoReset = false; this.r.sortObjects = true;
     const gl = this.r.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info'); this.gpu = String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? ''); if (guessTier(this.gpu) === 'software' && !allowSoftware) { this.r.dispose(); throw new SoftwareOnly(this.gpu); }
-    this.post = new Post(this.r); U.uNoise.value = makeNoise(); this.rig = new CameraRig(canvas, (ray, o) => this.city.ground(ray, o), (x, z) => (this.city.heightData ? this.city.height(x, z) : 5)); this.scene.add(this.city.group); this.scene.matrixAutoUpdate = false;
+    this.post = new Post(this.r); U.uNoise.value = makeNoise(); this.rig = new CameraRig(canvas, (ray, o) => this.city.ground(ray, o), (x, z) => (this.city.heightData ? this.city.height(x, z) : 5)); this.scene.add(this.city.group);if(CITY.id==='reykjavik')this.traffic=new RoadTraffic(this); this.scene.matrixAutoUpdate = false;
     const bg = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { ...U, ip: { value: new THREE.Matrix4() } }, depthTest: false, depthWrite: false, vertexShader: 'varying vec3 vD; uniform mat4 ip; void main(){ vec4 a=ip*vec4(position.xy,1.,1.); vD=a.xyz/a.w-cameraPosition; gl_Position=vec4(position.xy,1.,1.); }', fragmentShader: `precision highp float; varying vec3 vD; uniform vec3 uHorizon,uZenith,uFogCol,uSunDir,uSunSkyDir,uSunCol,uMoonDir; uniform float uNight,uMoon,uCloud,uAurora,uTime,uStudioLook; float h(vec3 p){return fract(sin(dot(p,vec3(12.9,78.2,37.7)))*43758.5);} void main(){ vec3 d=normalize(vD); if(uStudioLook>.5){gl_FragColor=vec4(mix(vec3(.52,.63,.68),vec3(.76,.83,.86),smoothstep(-.06,.65,d.y)),1.);return;} vec3 c=mix(uFogCol,mix(uHorizon,uZenith,1.-exp(-max(d.y,0.)*4.)),smoothstep(-.02,.10,d.y)); float s=max(dot(d,uSunSkyDir),0.); c+=uSunCol*(pow(s,1800.)*8.+pow(s,24.)*.12)*(1.-uCloud*.8); vec3 q=floor(d*420.); float st=step(.9975,h(q)); c+=st*uNight*(1.-uCloud)*.5*smoothstep(0.,.2,d.y); c+=vec3(.8,.85,1.)*smoothstep(.99985,.9999,dot(d,uMoonDir))*uNight*2.*uMoon; if(uAurora>.001&&d.y>0.){ float a=atan(d.x,-d.z); float h=d.y; float bands=0.; for(int j=0;j<3;j++){ float k=float(j); float base=.12+.095*k+.06*sin(a*5.+k*1.8+uTime*.065)+.026*sin(a*13.-k+uTime*.12); float edge=smoothstep(base-.009,base+.015,h); float curtain=edge*exp(-max(0.,h-base)*13.); float folds=.52+.48*sin(a*38.+sin(a*9.+k)*4.+k*3.+uTime*.15); bands+=curtain*(.4+.6*folds); } float north=.25+.75*smoothstep(-.4,.9,-d.z); c+=vec3(.055,.63,.31)*bands*uAurora*uNight*north*(1.-uCloud*.8)*smoothstep(.015,.09,h); } gl_FragColor=vec4(c,1.); }` }));
     bg.frustumCulled = false; bg.renderOrder = -100; bg.onBeforeRender = (_r, _s, cam) => { (bg.material as THREE.ShaderMaterial).uniforms.ip.value.multiplyMatrices(cam.matrixWorld, (cam as THREE.PerspectiveCamera).projectionMatrixInverse); }; this.scene.add(bg);
     addEventListener('resize', () => this.resize()); new ResizeObserver(() => this.resize()).observe(canvas.parentElement!);
@@ -87,7 +90,7 @@ export class Engine {
     const col = this.r.getClearColor(new THREE.Color()), al = this.r.getClearAlpha(); this.r.setClearColor(0x000000, 0); U.uRefl.value = 1; this.drawList(list, rc, this.post.refl, false); U.uRefl.value = 0; this.r.setClearColor(col, al);
   }
   /** Advance and draw one frame. `manual` is used by the media recorder for deterministic capture. */
-  frame(dt: number, now: number) { this.time += dt; U.uTime.value = this.time % 3600; this.r.info.reset(); this.rig.update(dt); const cam = this.rig.cam; this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); U.uFocusDist.value = this.rig.pose.dist; this.city.update(cam, this.frustum, this.rig.focus); for (const f of this.onFrame) f(dt, now); const look=this.studioLook;U.uStudioLook.value=look;this.post.studio=look;
+  frame(dt: number, now: number) { this.time += dt; U.uTime.value = this.time % 3600; this.r.info.reset(); this.rig.update(dt); const cam = this.rig.cam; this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); U.uFocusDist.value = this.rig.pose.dist; this.city.update(cam, this.frustum, this.rig.focus); for (const f of this.onFrame) f(dt, now); const look=this.studioLook;U.uStudioLook.value=look;this.post.studio=look;this.traffic?.update();
     if(look){this.savedSun.copy(U.uSunDir.value);this.savedCol.copy(U.uSunCol.value);U.uSunDir.value.copy(this.modelSun);U.uSunCol.value.set(1,1,1);}
     try{this.shadow();if(!look)this.reflect();this.post.render(this.scene, cam, { night: this.night, soft: this.soft, dist: this.rig.pose.dist, time: now / 1000, expo: this.exposure, flash: this.flash });}
     finally{if(look){U.uSunDir.value.copy(this.savedSun);U.uSunCol.value.copy(this.savedCol);}} }

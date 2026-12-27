@@ -19,7 +19,26 @@ void main(){ vec4 A=floor(attr*255.+.5); vec4 w=modelMatrix*vec4(pos4.xyz,1.); v
 const FRAG = COMMON_FRAG + /* glsl */ `
 varying vec3 vW; varying float vAlong; varying float vMat; varying float vW8; varying float vInfo; varying float vAcross; varying vec2 vL;
 uniform vec3 uPal[41]; uniform float uBuildingMode; uniform float uMode; uniform vec2 uFarO; uniform float uMaskLo;
-float band(float x,float c,float w,float aa){return 1.-smoothstep(w,w+aa,abs(x-c));}
+float band(float x,float c,float w,float aa){return 1.-smoothstep(w,w+max(.005,aa),abs(x-c));}
+float roadDash(float along,float period,float length,float px){
+  float d=abs(fract(along/period+.5)-.5)*period,aa=clamp(px*.65,.025,period*.24);
+  return 1.-smoothstep(length*.5-aa,length*.5+aa,d);
+}
+vec3 markings(vec3 alb,int m,float px){
+  if(m<30||m>32||vW8<3.)return alb;
+  float hw=vW8*.5,d=vAcross*hw,n=clamp(floor(mod(vInfo,16.)+.5),1.,6.),one=step(15.5,mod(vInfo,32.));
+  float lw=max(.7,(2.*hw-(m==32?2.4:m==31?1.6:2.))/n);
+  float vis=1.-smoothstep(.30,1.75,px),aa=px*.7;
+  float paint=0.;
+  for(int k=1;k<6;k++)if(float(k)<n){
+    float c=-lw*n*.5+lw*float(k),centre=one<.5&&abs(float(k)-floor(n*.5))<.1?1.:0.;
+    paint=max(paint,band(d,c,.08,aa)*mix(roadDash(vAlong,11.,3.5,px),roadDash(vAlong,12.,5.,px),centre));
+  }
+  if(m>=31)paint=max(paint,band(abs(d),hw-.46,.09,aa)*.70);
+  // Small edge contrast suggests the road edge, not an invented curb survey.
+  alb*=1.-.12*band(abs(d),hw-.12,.10,aa)*vis;
+  return mix(alb,vec3(.82,.84,.80),paint*vis*.75);
+}
 void main(){
   int m=int(vMat+.5);
   ${'' /* far tiles give way, cell by cell, to loaded near tiles */}
@@ -34,7 +53,8 @@ void main(){
     bool roads=(m>=28&&m<=35)||m==39;
     vec3 base=vec3(.64,.66,.59);
     alb=mix(base,alb,veg?.64:.40);
-    if(roads)alb=mix(vec3(.37,.41,.43),vec3(.60,.62,.59),m<=29?.65:.15);
+    if(roads)alb=mix(vec3(.31,.35,.37),vec3(.62,.63,.60),m<=29?.74:.15);
+    if(uStudioLook<1.5&&uBuildingMode<.5)alb=markings(alb,m,px);
     if(m==7)alb=vec3(.79,.74,.61);
     if(m==20||m==21||m==36)alb=vec3(.53,.55,.53);
     if(uBuildingMode>.5||uStudioLook>1.5)alb=mix(vec3(.62,.65,.66),alb,roads?.45:.14);
@@ -51,13 +71,8 @@ void main(){
   if(m>=28&&m<=34||m==39){
     road=1.; float ax=abs(vAcross), hw=vW8*.5, d=vAcross*hw, aa=px*.9; float n=floor(mod(vInfo,16.)+.5), one=step(15.5,mod(vInfo,32.));
     alb*=.94+.1*noise(vW.xz*.021);
-    if(m>=30&&m<=32){
-      float vis=smoothstep(1.3,.25,px), dash=step(.6,fract(vAlong/12.)); vec3 wl=vec3(.93,.91,.86), yl=vec3(.86,.66,.2);
-      float lw=(hw*2.-(m==32?2.4:m==31?1.6:2.))/max(n,1.);
-      if(n>1.5){ for(float k=1.;k<n;k++){ float c=-lw*n*.5+lw*k; bool ctr=one<.5&&abs(k-floor(n*.5))<.1; if(ctr) alb=mix(alb,yl,(band(d,c-.16,.05,aa)+band(d,c+.16,.05,aa))*.8*vis*step(30.5,float(m)+.6)); else alb=mix(alb,wl,band(d,c,.07,aa)*dash*.75*vis); } }
-      if(m>=31) alb=mix(alb,wl,band(abs(d),hw-.55,.07,aa)*.5*vis);
-    } else if(m==33){ float c=band(d,0.,.45,aa)*step(.45,fract(vAlong/60.)); alb=mix(alb,vec3(.95),max(c,band(abs(d),hw-1.2,.4,aa))*.8*smoothstep(6.,1.,px)); float el=step(.93,fract(vAlong/60.))*step(.96,ax); emit+=vec3(1.,.95,.7)*el*uLamps*6.; }
-    else if(m==34){ alb=mix(alb,vec3(.8,.62,.15),band(d,0.,.18,aa)*.8*smoothstep(2.5,.5,px)); float el=step(.9,fract(vAlong/30.))*step(.93,ax); emit+=vec3(.15,.35,1.)*el*uLamps*3.; }
+    if(m>=30&&m<=32){alb=markings(alb,m,px);} else if(m==33){ float c=band(d,0.,.45,aa)*roadDash(vAlong,60.,27.,px); alb=mix(alb,vec3(.95),max(c,band(abs(d),hw-1.2,.4,aa))*.8*(1.-smoothstep(1.,6.,px))); float el=roadDash(vAlong,60.,4.2,px)*step(.96,ax); emit+=vec3(1.,.95,.7)*el*uLamps*6.; }
+    else if(m==34){ alb=mix(alb,vec3(.8,.62,.15),band(d,0.,.18,aa)*.8*(1.-smoothstep(.5,2.5,px))); float el=roadDash(vAlong,30.,3.,px)*step(.93,ax); emit+=vec3(.15,.35,1.)*el*uLamps*3.; }
     if(m==39) alb=mix(vec3(.52,.36,.31),vec3(.45),.35);
   }
   if(m==35){ road=.3; float vis=smoothstep(1.4,.3,px); float tie=step(.55,fract(vAlong/1.6)); float ra=band(abs(vAcross*1.5),.72,.06,px*.6); alb=mix(mix(alb,vec3(.50,.46,.40),.5),mix(vec3(.52,.47,.41)*(.75+.35*tie),vec3(.40,.38,.37),ra),vis); }
@@ -75,7 +90,7 @@ void main(){
     emit+=lc*lum*k*uLamps*.8*(alb+.12);
   } else if(uLamps>.01&&(m==27||m==16||m==17||m==19||m==20||m==11)) emit+=vec3(1.,.75,.5)*alb*uLamps*(m==19?.22:m==27?.09:.045);
   ${'' /* representative traffic: simulated, density follows observed/typical conditions */}
-  if(uTrafficOn>.5&&m>=30&&m<=32&&vInfo<250.){
+  if(uTrafficOn>.5&&(uRoadTrafficMesh<.5||uMode>1.5)&&m>=30&&m<=32&&vInfo<250.){
     float n=max(1.,floor(mod(vInfo,16.)+.5)), one=step(15.5,mod(vInfo,32.)), hw=vW8*.5, lw=(hw*2.-(m==32?2.4:m==31?1.6:2.))/n, d=vAcross*hw+lw*n*.5, ln=floor(d/lw);
     if(ln>=0.&&ln<n){
       float dir=one>.5?1.:(ln>=n*.5?1.:-1.); float spd=(m==32?24.:m==31?10.:7.5)*(.9+.2*h11(ln+3.)); float gap=m==32?42.:m==31?38.:74.;

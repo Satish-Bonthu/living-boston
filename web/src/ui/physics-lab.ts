@@ -7,6 +7,7 @@ import {acousticField,cellAt,cellPosition,nearestOpen,parsePhysicsGrid,solid,sol
 
 import {cfdComponents,exposureField,fieldStats,makeHorizon,parseCFD,parseClimate,solarField,windRose,type CFDData,type Climate,type SolarHorizon,type SolarMode} from '../engine/urban-analysis.ts';
 import {toLat,toLon} from '../../../shared/geo.ts';
+import {streamlines,isolines,type GridPoint} from '../engine/field-visuals.ts';
 type Mode='off'|'wind'|'sound'|'exposure'|'solar'|'cfd';
 const windColors=['#223a72','#22598a','#168b9b','#65bca0','#dfd17b','#f5bc57'];
 const exposureColors=['#233763','#2f668e','#409b9b','#a6ca8e','#f0d386','#d47a45','#9b354d'];
@@ -18,12 +19,14 @@ const ramp=(colors:string[],v:number)=>{const f=Math.min(1,Math.max(0,v))*(color
 export class PhysicsLab{
   mode:Mode='off';districts:District[]=[];district:District|null=null;private loading:Promise<boolean>|null=null;private opened=false;private dataError='';private status='';private fallback=false;private probe=-1;
   private source=-1;private from=225;private speed=8;private frequency=500;private reference=85;private sourceHeight=2;private receiverHeight=1.5;private screening=true;
-  private opacity=.96;private vectors=false;private tracers=false;private planView=false;private arm:'probe'|'source'|null=null;private notice='';private reading='';private loadingBasis=false;private token=0;
+  private opacity=.96;private vectors=false;private tracers=false;private linesOn=true;private contoursOn=false;private paths:GridPoint[][]=[];private contourPaths:ReturnType<typeof isolines>=[];private planView=false;private arm:'probe'|'source'|null=null;private notice='';private reading='';private loadingBasis=false;private token=0;
   private climate:Climate|null=null;private exposureThreshold=8;private exposureScale=20;private horizons=new Map<string,SolarHorizon>();private sunMode:SolarMode='day';private roof=false;private sunDate=new Date().getUTCFullYear()+'-06-21';private sunHour=13;private solarMax=24;private solarInfo='';private imported=new Map<string,CFDData>();private cfdIndex=0;private cfdField:ReturnType<typeof cfdComponents>|null=null;
   private field:Float32Array|null=null;private fieldLo=0;private fieldHi=1;private colors=windColors;private units='m/s';private plotTitle='Wind speed';private metrics=h('div',{class:'physics-metrics'});private planLegend=h('div',{class:'physics-plan-legend'});private origin='';private planExpanded=false;
   private basis=new Map<string,WindBasis>();private currentWind:ReturnType<typeof windComponents>|null=null;private currentSound:AcousticField|null=null;
   private surface=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.96,side:THREE.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
   private arrows=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xebfaff,transparent:true,opacity:.94,depthWrite:false}));
+  private streamMesh=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xe9faf7,transparent:true,opacity:.72,depthWrite:false}));
+  private contourMesh=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xf6ffff,transparent:true,opacity:.44,depthWrite:false}));
   private trails=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.86,depthWrite:false}));
   private sourceMark=new THREE.Mesh(new THREE.SphereGeometry(4,12,8),new THREE.MeshBasicMaterial({color:0xffe49c,depthTest:false}));
   private probeMark=new THREE.Mesh(new THREE.SphereGeometry(3.5,12,8),new THREE.MeshBasicMaterial({color:0xffffff,depthTest:false}));
@@ -31,7 +34,7 @@ export class PhysicsLab{
   private plan=h('canvas',{class:'physics-plan',width:440,height:440,'aria-label':'Top-down modelled physics field; click an open cell to probe'});
   private hud=h('section',{class:'physics-hud',hidden:true,'aria-label':'Physics field legend'});
   constructor(private en:Engine,private app:App,private clock:Clock){
-    for(const [obj,order] of [[this.surface,24],[this.arrows,25],[this.trails,26],[this.sourceMark,27],[this.probeMark,27]] as const){obj.renderOrder=order;obj.visible=false;obj.frustumCulled=false;en.scene.add(obj);}
+    for(const [obj,order] of [[this.surface,24],[this.contourMesh,25],[this.streamMesh,25],[this.arrows,25],[this.trails,26],[this.sourceMark,27],[this.probeMark,27]] as const){obj.renderOrder=order;obj.visible=false;obj.frustumCulled=false;en.scene.add(obj);}
     this.trails.geometry.setAttribute('position',new THREE.BufferAttribute(this.trailData,3).setUsage(THREE.DynamicDrawUsage));
     this.plan.addEventListener('click',e=>{const d=this.district;if(!d||!this.surface.visible)return;const r=this.plan.getBoundingClientRect(),i=Math.min(d.n-1,Math.max(0,Math.floor((e.clientX-r.left)/r.width*d.n))),j=Math.min(d.n-1,Math.max(0,Math.floor((e.clientY-r.top)/r.height*d.n)));this.inspect(j*d.n+i);});
     app.physicsPanel=el=>{this.panel=el;const first=!this.opened;this.opened=true;this.render(el);if(first)void this.setMode('wind');else if(!this.districts.length)void this.ensure().then(()=>this.refreshPanel());};
@@ -68,7 +71,7 @@ export class PhysicsLab{
     if(fly){this.centre();if(this.mode!=='off')void this.calculate();}
   }
   async setMode(mode:Mode){
-    const id=++this.token;this.mode=mode;this.en.setAnalysisLook(mode!=='off');this.field=null;this.arm=null;this.reading='';this.probe=-1;this.probeMark.visible=false;this.surface.visible=false;this.arrows.visible=false;this.trails.visible=false;this.sourceMark.visible=false;this.notice='';this.status='';this.loadingBasis=false;
+    const id=++this.token;this.mode=mode;this.en.setAnalysisLook(mode!=='off');this.field=null;this.arm=null;this.reading='';this.probe=-1;this.probeMark.visible=false;this.surface.visible=false;this.streamMesh.visible=false;this.contourMesh.visible=false;this.paths=[];this.contourPaths=[];this.arrows.visible=false;this.trails.visible=false;this.sourceMark.visible=false;this.notice='';this.status='';this.loadingBasis=false;
     if(mode==='off'){this.refreshHud();this.refreshPanel();return;}
     this.status='Preparing simulation…';this.refreshHud();this.refreshPanel();
     if(!await this.ensure()||id!==this.token||this.mode!==mode||!this.district){this.refreshPanel();this.refreshHud();return;}
@@ -111,7 +114,7 @@ export class PhysicsLab{
   }
   private async calculate(){
     const d=this.district;if(!d||this.mode==='off')return;const id=++this.token,mode=this.mode,roofs=this.roof;
-    this.surface.visible=false;this.arrows.visible=false;this.trails.visible=false;this.sourceMark.visible=false;this.field=null;
+    this.surface.visible=false;this.streamMesh.visible=false;this.contourMesh.visible=false;this.paths=[];this.contourPaths=[];this.arrows.visible=false;this.trails.visible=false;this.sourceMark.visible=false;this.field=null;
     try{
       if(mode==='wind'||mode==='exposure'){
         this.loadingBasis=!this.basis.has(d.id);this.status=this.loadingBasis?'Solving masked potential-flow field…':'Preparing wind analysis…';this.refreshHud();this.refreshPanel();
@@ -136,7 +139,7 @@ export class PhysicsLab{
   }
   private draw(){
     const d=this.district;if(!d||this.mode==='off')return;
-    this.arrows.visible=false;this.trails.visible=false;this.sourceMark.visible=false;this.currentWind=null;this.currentSound=null;this.cfdField=null;
+    this.arrows.visible=false;this.trails.visible=false;this.streamMesh.visible=false;this.contourMesh.visible=false;this.sourceMark.visible=false;this.currentWind=null;this.currentSound=null;this.cfdField=null;
     if(this.mode==='wind'){
       const b=this.basis.get(d.id);if(!b)return;
       this.currentWind=windComponents(b,this.from,this.speed);const mag=this.currentWind.mag.slice();for(let k=0;k<mag.length;k++)if(solid(d,k))mag[k]=NaN;
@@ -164,28 +167,52 @@ export class PhysicsLab{
       this.display(this.currentSound.levels,35,95,soundColors,'Sound level','dB','Ideal source · single-edge screening · not measured');
       if(this.source>=0){const p=cellPosition(d,this.source);this.sourceMark.position.set(p.x,this.en.city.height(p.x,p.z)+8,p.z);this.sourceMark.visible=true;}this.status='Acoustic field ready';
     }
-    this.refreshHud();this.paintPlan();
+    this.drawGuides();this.refreshHud();this.paintPlan();
   }
   private paint(field:Float32Array,lo:number,hi:number,colors:string[]){
     const d=this.district!;const p:number[]=[],c:number[]=[],half=d.step/2;
     const pal=Array.from({length:256},(_,i)=>ramp(colors,i/255));
+    const continuous=this.mode!=='solar'||this.sunMode!=='instant';
     for(let k=0;k<field.length;k++){if(!Number.isFinite(field[k]))continue;
-      const q=cellPosition(d,k),height=this.mode==='solar'&&this.roof?d.building[k]:this.mode==='cfd'?(this.imported.get(d.id)?.heightM??0):0;
-      for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){
-        const x=q.x+half*u,z=q.z+half*v;let val=field[k],count=1;
-        // Smooth contours inside valid open/roof regions; never blend across masked footprints.
-        const i=k%d.n,j=Math.floor(k/d.n);if(this.mode!=='solar'||this.sunMode!=='instant')for(const [di,dj] of [[u,0],[0,v],[u,v]])if(i+di>=0&&i+di<d.n&&j+dj>=0&&j+dj<d.n){const m=(j+dj)*d.n+i+di;if(Number.isFinite(field[m])){val+=field[m];count++;}}
+      const q=cellPosition(d,k),height=this.mode==='solar'&&this.roof?d.building[k]:this.mode==='cfd'?(this.imported.get(d.id)?.heightM??0):0,i=k%d.n,j=Math.floor(k/d.n);
+      const corners=[[-1,-1],[1,-1],[1,1],[-1,1]],center=[0,0];
+      for(let edge=0;edge<4;edge++)for(const [u,v] of [center,corners[edge],corners[(edge+1)%4]]){
+        const x=q.x+half*u,z=q.z+half*v;let val=field[k],count=1,alpha=1;
+        if(continuous&&(u||v)){
+          // Adjacent invalid cells do not supply a sample; attenuate colour at
+          // the display boundary only, without widening the fluid domain.
+          for(const [di,dj] of [[u,0],[0,v],[u,v]]){
+            const a=i+di,b=j+dj;if(a<0||a>=d.n||b<0||b>=d.n)continue;
+            const m=b*d.n+a;if(Number.isFinite(field[m])){val+=field[m];count++;}else alpha-=.12;
+          }
+        }
         const color=pal[Math.max(0,Math.min(255,Math.round(255*(val/count-lo)/(hi-lo))))];
-        p.push(x,Math.max(this.en.city.height(x,z),d.ground[k])+height+4.5,z);c.push(color.r,color.g,color.b);
+        p.push(x,Math.max(this.en.city.height(x,z),d.ground[k])+height+4.5,z);c.push(color.r,color.g,color.b,alpha);
       }
     }
-    if(!p.length)throw Error('No valid receiver cells');this.surface.geometry.dispose();this.surface.geometry=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(p,3)).setAttribute('color',new THREE.Float32BufferAttribute(c,3));this.surface.visible=true;
+    if(!p.length)throw Error('No valid receiver cells');this.surface.geometry.dispose();this.surface.geometry=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(p,3)).setAttribute('color',new THREE.Float32BufferAttribute(c,4));this.surface.visible=true;
+  }
+  private drawGuides(){
+    const d=this.district,field=this.field;if(!d||!field)return;
+    const velocity=this.mode==='wind'?this.currentWind:this.mode==='cfd'?this.cfdField:null;
+    this.paths=velocity&&this.linesOn?streamlines(d,velocity):[];
+    const continuous=this.mode!=='solar'||this.sunMode!=='instant',levels=Array.from({length:4},(_,i)=>this.fieldLo+(this.fieldHi-this.fieldLo)*(i+1)/5);
+    this.contourPaths=this.contoursOn&&continuous?isolines(d,field,levels):[];
+    const w=(q:GridPoint)=>{const x=d.x0+q[0]*d.step,z=d.z0+q[1]*d.step,k=cellAt(d,x,z),ground=k>=0?d.ground[k]:0,extra=this.mode==='solar'&&this.roof&&k>=0?d.building[k]:this.mode==='cfd'?(this.imported.get(d.id)?.heightM??0):0;return [x,Math.max(this.en.city.height(x,z),ground)+extra+5.2,z];};
+    const a:number[]=[],b:number[]=[];
+    for(const p of this.paths){for(let i=1;i<p.length;i++)a.push(...w(p[i-1]),...w(p[i]));
+      // A few directional arrowheads at separated arc-length positions.
+      for(let i=18;i+1<p.length;i+=60){const q=p[i],r=p[i+1],dx=r[0]-q[0],dz=r[1]-q[1],m=Math.hypot(dx,dz);if(m<1e-6)continue;const ux=dx/m,uz=dz/m,l=.46,t=.24;
+        const left:GridPoint=[q[0]-ux*l-uz*t,q[1]-uz*l+ux*t],right:GridPoint=[q[0]-ux*l+uz*t,q[1]-uz*l-ux*t];const kl=cellAt(d,d.x0+left[0]*d.step,d.z0+left[1]*d.step),kr=cellAt(d,d.x0+right[0]*d.step,d.z0+right[1]*d.step);if(kl<0||kr<0||solid(d,kl)||solid(d,kr))continue;a.push(...w(q),...w(left),...w(q),...w(right));}
+    }
+    for(const l of this.contourPaths)for(const seg of l.segments)b.push(...w(seg[0]),...w(seg[1]));
+    for(const [mesh,data]of [[this.streamMesh,a],[this.contourMesh,b]] as const){mesh.geometry.dispose();mesh.geometry=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(data,3));mesh.visible=data.length>0&&this.surface.visible;}
   }
   private updateMetrics(){
     if(!this.field)return;const a=fieldStats(this.field),unit=this.units==='sun'?'':this.units;
     const format=(v:number)=>this.units==='sun'?(v*100).toFixed(0)+'%':v.toFixed(this.units==='h'&&this.sunMode==='year'?0:1)+(unit==='%'?'%':' '+unit);
     this.metrics.replaceChildren(...[['Mean',format(a.mean)],['P95',format(a.p95)],['Max',format(a.max)]].map(([label,value])=>h('div',{},h('small',{},label),h('b',{},value))));
-    this.planLegend.replaceChildren(h('div',{class:'physics-legend-title'},h('strong',{},this.plotTitle),h('small',{},this.district!.step+' m grid')),h('div',{class:'physics-ramp',style:'background:linear-gradient(90deg,'+this.colors.join(',')+')'}),h('div',{class:'physics-ticks'},h('span',{},this.units==='sun'?'Shade':this.fieldLo.toFixed(0)),h('span',{},this.units==='sun'?'Direct sun':this.fieldHi.toFixed(0)+(this.field&&this.field.some(v=>v>this.fieldHi)?'+':'')+' '+this.units)));
+    this.planLegend.replaceChildren(h('div',{class:'physics-legend-title'},h('strong',{},this.plotTitle),h('small',{},this.district!.step+' m grid')),h('div',{class:'physics-ramp',style:'background:linear-gradient(90deg,'+this.colors.join(',')+')'}),h('div',{class:'physics-ticks'},h('span',{},this.units==='sun'?'Shade':this.fieldLo.toFixed(0)),this.units==='sun'?null:h('span',{},((this.fieldLo+this.fieldHi)/2).toFixed(this.fieldHi<20?1:0)),h('span',{},this.units==='sun'?'Direct sun':this.fieldHi.toFixed(0)+(this.field&&this.field.some(v=>v>this.fieldHi)?'+':'')+' '+this.units)));
   }
   private paintPlan(){
     const d=this.district,ctx=this.plan.getContext('2d');if(!d||!ctx)return;
@@ -208,6 +235,9 @@ export class PhysicsLab{
       const j=(py*w+px)*4;p[j]=color>>16;p[j+1]=(color>>8)&255;p[j+2]=color&255;p[j+3]=255;
     }
     ctx.putImageData(im,0,0);
+    ctx.strokeStyle='rgba(237,255,251,.74)';ctx.lineWidth=1.1;ctx.beginPath();
+    for(const line of this.paths){if(!line.length)continue;ctx.moveTo((line[0][0]+.5)*dx,(line[0][1]+.5)*dy);for(const q of line.slice(1))ctx.lineTo((q[0]+.5)*dx,(q[1]+.5)*dy);}ctx.stroke();
+    ctx.strokeStyle='rgba(245,255,255,.52)';ctx.lineWidth=.85;ctx.beginPath();for(const line of this.contourPaths)for(const [a,b]of line.segments){ctx.moveTo((a[0]+.5)*dx,(a[1]+.5)*dy);ctx.lineTo((b[0]+.5)*dx,(b[1]+.5)*dy);}ctx.stroke();
     if(this.mode==='wind'&&this.currentWind&&this.vectors){const wind=this.currentWind;ctx.strokeStyle='#efffff';ctx.lineWidth=.8;ctx.beginPath();
       for(let j=3;j<d.n-2;j+=7)for(let i=3;i<d.n-2;i+=7){const k=j*d.n+i,m=wind.mag[k];if(solid(d,k)||m<.05)continue;const x=(i+.5)*dx,y=(j+.5)*dy,l=Math.min(7,3+m/this.speed*3),a=Math.atan2(wind.z[k],wind.x[k]),ex=x+l*Math.cos(a),ey=y+l*Math.sin(a);ctx.moveTo(x,y);ctx.lineTo(ex,ey);ctx.lineTo(ex-2.8*Math.cos(a-.55),ey-2.8*Math.sin(a-.55));ctx.moveTo(ex,ey);ctx.lineTo(ex-2.8*Math.cos(a+.55),ey-2.8*Math.sin(a+.55));}ctx.stroke();}
     const marker=(k:number,color:string)=>{if(k<0)return;ctx.beginPath();ctx.arc((k%d.n+.5)*dx,(Math.floor(k/d.n)+.5)*dy,4,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#10202e';ctx.lineWidth=1.5;ctx.stroke();};
@@ -328,6 +358,12 @@ export class PhysicsLab{
       this.mode==='sound'?btn('Place sound source',()=>{this.arm='source';this.notice='';this.refreshHud();this.refreshPanel();}):null,
       this.mode!=='off'&&this.field?this.planLegend:null,
       this.mode!=='off'&&this.field?this.metrics:null,
+      this.mode!=='off'&&this.field?h('div',{class:'chips physics-guides'},
+        this.mode==='wind'||this.mode==='cfd'?btn('Streamlines',()=>{this.linesOn=!this.linesOn;this.drawGuides();this.paintPlan();this.refreshPanel();},this.linesOn):null,
+        this.mode==='solar'&&this.sunMode==='instant'?null:btn('Isolines',()=>{this.contoursOn=!this.contoursOn;this.drawGuides();this.paintPlan();this.refreshPanel();},this.contoursOn),
+        this.mode==='wind'?btn('Arrows',()=>{this.vectors=!this.vectors;this.arrows.visible=this.vectors&&this.surface.visible;this.paintPlan();this.refreshPanel();},this.vectors):null,
+        this.mode==='wind'?btn('Tracers',()=>{this.tracers=!this.tracers;this.trails.visible=this.tracers&&this.surface.visible;this.refreshPanel();},this.tracers):null):null,
+
       this.mode!=='off'&&d&&this.surface.visible?h('figure',{class:'physics-preview'+(this.planExpanded?' expanded':'')},h('div',{class:'physics-plot-heading'},h('b',{},'Field plan'),h('small',{},'N ↑ · '+Math.round(d.n*d.step)+' m'),h('button',{class:'physics-expand',onclick:()=>{this.planExpanded=!this.planExpanded;this.refreshPanel();}},this.planExpanded?'Smaller':'Expand')),this.plan,h('figcaption',{},'Click a coloured receiver cell to probe'),this.reading?h('p',{class:'phys-readout'},this.reading):null):null,
       this.mode==='exposure'?section('Regional wind exposure'):null,
       this.mode==='exposure'&&this.climate?this.rose():null,
@@ -338,8 +374,6 @@ export class PhysicsLab{
       this.mode==='cfd'?h('p',{class:'quiet'},'Export the sampling grid CSV and sample your CFD model on the open cells. Import v1 JSON: districtId, label, solver, heightM, n, step, x0, z0, cases [{fromDeg, referenceMps, east, south, up}]. Arrays are row-major; null at solid cells. No automatic scaling or interpolation; external results are not independently validated.'):null,
       this.mode==='wind'?section('Potential flow'):null,
       this.mode==='wind'?h('p',{class:'quiet'},'Solve ∇²φ = 0 on an 8 m masked grid. Solid faces have zero normal flux; velocity is the gradient of potential. No viscosity, turbulence, vertical flow or validated pedestrian comfort.'):null,
-      this.mode==='wind'?option('Velocity arrows',this.vectors,v=>{this.vectors=v;this.arrows.visible=v&&this.surface.visible;this.paintPlan();}):null,
-      this.mode==='wind'?option('Animated tracers (3× time)',this.tracers,v=>{this.tracers=v;this.trails.visible=v&&this.surface.visible;}):null,
       this.mode==='wind'&&b?h('p',{class:'phys-readout'},'Iterations: '+b.iterations+' · residual '+b.residual.toExponential(2)+(b.converged?' · converged':' · iteration cap')):null,
       this.mode==='sound'?section('Outdoor acoustics'):null,
       this.mode==='sound'?h('p',{class:'quiet'},'Ideal source, 3D spherical spreading and optional single-edge Fresnel screening by approximate mapped heights and terrain. No ground impedance, reflections, atmospheric absorption or calibrated noise source.'):null,
@@ -349,7 +383,7 @@ export class PhysicsLab{
       this.mode!=='off'?section('Map controls'):null,
       this.mode!=='off'?slider('Field opacity',.25,1,.05,this.opacity,'',v=>{this.opacity=v;this.surface.material.opacity=v;}):null,
       this.mode!=='off'?btn('Probe a cell',()=>{this.arm='probe';this.notice='';this.refreshHud();this.refreshPanel();}):null,
-      this.mode!=='off'?h('p',{class:'quiet'},'The overlay is raised for visibility. Probe values come from the original grid, not interpolated colours.'):null,
+      this.mode!=='off'?h('p',{class:'quiet'},'The overlay is raised for visibility. Smooth colours, isolines and horizontal streamlines are display interpolation of the original grid; probes and exports retain the original values. Tracers use 3× time.'):null,
       this.arm?h('p',{class:'phys-readout',role:'status'},this.arm==='source'?'Click a valid cell to place the source.':'Click a valid cell to probe.'):null,
       this.notice?h('p',{class:'quiet'},this.notice):null].filter(Boolean) as Node[]);this.paintPlan();
   }

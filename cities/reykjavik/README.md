@@ -342,3 +342,32 @@ Phase 5 uses the same Phase 3 city archive; no new dependencies or tiles
 are required. Coarse mapped heights, simplified footprints and 8 m
 receiver cells remain limitations. Higher graphics quality improves
 raster fidelity, not the underlying geographical or simulation data.
+
+### Phase 6 — close-range geometry, lighting and field guides
+
+- At ground detail, road and sidewalk ribbons are clipped against the rendered
+  land/pier triangles, including neighbouring tiles, and laid on that surface.
+  Unsupported extensions into water are removed. Existing bridge decks remain
+  separate. This repairs the display mesh rather than editing the source map.
+- Traffic uses instanced 3D cars and vans, fitted to the modelled road lanes and
+  slope, with wheels, glazing, shadows and emissive front/rear lamps. At greater
+  distances a low-cost road-shader proxy remains. Traffic is representative,
+  not a live individual-vehicle feed or a traffic engineering model.
+- Stable shadow samples, no temporal film grain, softer lamp falloff and
+  antialiased road markings reduce temporal shimmer. Actual performance
+  and residual flicker still depend on GPU, camera angle and graphics settings.
+- Physics Studio adds horizontal streamlines and isolines on valid receiver
+  cells, with a graduated legend in both 3D and plan views. These are derived
+  from the existing model/imported fields; the physical solver, probes and
+  numerical exports are unchanged. Streamlines illustrate a horizontal slice,
+  not fully three-dimensional particle trajectories.
+- Phase 6 requires no new npm dependencies or city archives. The runtime
+  road repair increases near-tile decoding time and memory. It does not
+  correct incomplete source footprints, inaccurate elevations, or all
+  geometric irregularities at complex junctions.
+
+A higher-fidelity source-data upgrade should use a suitably licensed export
+from the city's [geospatial information service](https://reykjavik.is/en/geospatial-information)
+and [LUKR extraction site](https://reykjavik.is/en/lukr-extraction-website)
+for street, coastline, contour and building geometry. No municipal replacement
+dataset or surveyed façade/roof model is included in this release.
