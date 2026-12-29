@@ -371,3 +371,51 @@ from the city's [geospatial information service](https://reykjavik.is/en/geospat
 and [LUKR extraction site](https://reykjavik.is/en/lukr-extraction-website)
 for street, coastline, contour and building geometry. No municipal replacement
 dataset or surveyed façade/roof model is included in this release.
+
+### Phase 7 — municipal geometry and geometry-aligned physics
+
+The Phase 7 city archive is a non-destructive derivative of the Phase 3
+archive (baseline version `62a91cae17`). It uses the public polygon layer
+[Byggingar_upplysingar](https://lukrgatt.reykjavik.is/server/rest/services/OpinGognTolfraedi/Byggingar_upplysingar/MapServer/0)
+published by Reykjavík's LUKR geospatial information service. Only footprint
+geometry and the requested non-personal construction/floor/use attributes
+are fetched. The 29 December 2026 snapshot contained 28,493 records; the
+public floor, construction year and use fields returned null in this snapshot.
+They are **not** inferred or presented as measurements.
+
+An offline one-to-one matching pass reconstructs each candidate legacy roof
+footprint from the triangle mesh and tests polygon intersection-over-union.
+Matches require IoU ≥ 0.72, a margin over ambiguous alternatives, and no
+significant new encroachment onto neighboring legacy roofs. Named and tinted
+landmarks, unmatched/ambiguous features and complex buildings remain
+unchanged. Matched outlines are rebuilt with a fitted flat or gable roof,
+preserving the legacy modelled top and roof rise, not a measured elevation.
+Close and intermediate tile meshes are updated; distant LOD and ground are
+unchanged. The archive's report contains actual coverage and match statistics.
+
+In City appearance → Geometry source, use **Footprint provenance** to
+distinguish updated buildings from legacy ones. Click an updated building
+for its matching overlap and (when available) recorded floor/year metadata.
+Overlap is not a survey accuracy metric. For the scientific plots, 8 m and
+optional 4 m grids are sampled from the rendered roof triangles and the
+existing height field. Grid coordinates and solid masks differ from previous
+archives; re-export the grid before importing numerical CFD samples.
+The numerical models themselves remain approximate, unchanged in formulation.
+4 m computations require working web workers and may be slower.
+
+To use the supplied archive, extract it in a new directory and point
+`TILES_DIR` to the parent of its `city` folder, leaving your other archive
+untouched. No application dependencies changed. The previous archive remains
+compatible, but municipal provenance and 4 m study grids require Phase 7 data.
+
+Reproducible data workflow (Python with numpy, shapely >=2.1 and mapbox-earcut):
+
+```sh
+python tools/municipal/fetch.py municipal.geojson
+python tools/municipal/upgrade.py path/to/old/city path/to/new/city municipal.geojson
+python tools/municipal/physics_grids.py path/to/new/city
+```
+
+The official [LUKR information page](https://reykjavik.is/en/geospatial-information)
+also describes login-protected downloadable data and separately available
+3D models. No protected data or surveyed roof model is included here.

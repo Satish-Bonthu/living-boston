@@ -7,12 +7,15 @@ import { waterMaterial, shore } from './water.ts';
 import { decodeHeight, type Sections } from './codec.ts';
 import { lampMaterial, treeDepth, treeGeometry, treeMaterial, treeUniforms } from './trees.ts';
 
+export interface MunicipalReport {v:number;source:string;retrieved:string;baseline:string;sourceRecords:number;validPolygons:number;matched:number;tiles:number;meanIoU:number|null;withFloors:number;withYear:number;limitations:string}
+export interface MunicipalRecord {floors:number;year:number;iou:number}
 export interface CityMeta {
+  municipal?:MunicipalReport;
   lat0: number; lon0: number; tile: number; cell: number; gx0: number; gn0: number; gw: number; gh: number; built: string; v?: string;
   tiles: Record<'g' | 'f' | 'b' | 'm' | 'l' | 't', [number, number][]>; hoods: { n: string; x: number; y: number; a: number; r: [number, number][] }[]; styles: string[]; buildingUse?:boolean; buildingOwner?:boolean;
 }
 type Decoded = { head: any; s: Sections; bytes: number };
-interface Tile { key: string; kind: string; tx: number; ty: number; cx: number; cz: number; state: 0 | 1 | 2 | 3; objs: THREE.Object3D[]; used: number; info?: Int16Array; uses?:Uint8Array; traffic?:Float32Array; names?: string[]; bytes: number; wantT: number; fails: number }
+interface Tile { key: string; kind: string; tx: number; ty: number; cx: number; cz: number; state: 0 | 1 | 2 | 3; objs: THREE.Object3D[]; used: number; info?: Int16Array; uses?:Uint8Array; municipal?:Int16Array; traffic?:Float32Array; names?: string[]; bytes: number; wantT: number; fails: number }
 
 /** normalized int16 -> metres */
 const SC = 32767 / 16;
@@ -96,7 +99,7 @@ export class City {
       if (s.wp) { const o = new THREE.Mesh(geom(s.wp, s.wa, s.wi, R), this.mats.waterFar); masked(o, 'gmask'); add(o, 4); }
       if (s.op) { const o = new THREE.Mesh(geom(s.op, s.oa, s.oi, R), this.mats.farov); masked(o, 'gmask'); add(o, 1); }
     } else if (t.kind === 'b' || t.kind === 'm') {
-      const o = new THREE.Mesh(geom(s.p,s.a,s.i,R+400,s.sem??new Uint8Array(s.p.length)), this.mats.bld); add(o, 7, true); if (t.kind === 'b') { t.info = s.info.slice(); t.names = head.names; t.uses=s.use; } (t as any).bmesh = o; (t as any).dated = false; if (this.yearOn) void this.dated(t);
+      const o = new THREE.Mesh(geom(s.p,s.a,s.i,R+400,s.sem??new Uint8Array(s.p.length)), this.mats.bld); add(o, 7, true); if (t.kind === 'b') { t.info = s.info.slice(); t.names = head.names; t.uses=s.use;t.municipal=s.municipal; } (t as any).bmesh = o; (t as any).dated = false; if (this.yearOn) void this.dated(t);
     } else if (t.kind === 'l') { const o = new THREE.Mesh(geom(s.p,s.a,s.i,3800,s.sem??new Uint8Array(s.p.length),32767/(head.q??16)),this.mats.bldFar); masked(o, 'bmask'); add(o,7,true);o.userData.depth=buildingDepthFar; (t as any).bmesh = o; (t as any).dated = false; if (this.yearOn) void this.dated(t); }
     else if (t.kind === 't') {
       if (s.t) {
@@ -171,7 +174,7 @@ export class City {
   }
   private evict() {
     const list = [...this.tiles.values()].filter((t) => t.state === 2 && t.kind !== 'f' && t.kind !== 'l').sort((a, b) => a.used - b.used); let bytes = list.reduce((s, t) => s + t.bytes, 0); const cap = this.budget * Math.min(1, this.quality);
-    for (const t of list) { if (bytes < cap || this.frame - t.used < 240) break; bytes -= t.bytes; for (const o of t.objs) { this.group.remove(o); (o as THREE.Mesh).geometry.dispose(); } t.objs = []; t.state = 0; t.info = undefined; t.uses=undefined;t.traffic=undefined; }
+    for (const t of list) { if (bytes < cap || this.frame - t.used < 240) break; bytes -= t.bytes; for (const o of t.objs) { this.group.remove(o); (o as THREE.Mesh).geometry.dispose(); } t.objs = []; t.state = 0; t.info = undefined; t.uses=undefined;t.municipal=undefined;t.traffic=undefined; }
   }
   /** March a ray through building boxes of loaded tiles. Returns the first building hit; its id is the tile and the record's place in it. */
   // ---- the city in a chosen year. A city may bake, beside its tiles, the year of the building each vertex belongs to
@@ -195,7 +198,7 @@ export class City {
       if ((t as any).bmesh === m) m.geometry.setAttribute('yr4', once(new THREE.BufferAttribute(a, 4, true)));
     } catch { (t as any).dated = false; }
   }
-  pick(ray: THREE.Ray): { id: string; name: string; x: number; z: number; base: number; top: number; box: [number, number, number, number]; point: THREE.Vector3; use?:number } | null {
+  pick(ray: THREE.Ray): { id: string; name: string; x: number; z: number; base: number; top: number; box: [number, number, number, number]; point: THREE.Vector3; use?:number; municipal?:MunicipalRecord } | null {
     // A few models are whole complexes or bridges, with boxes hundreds of metres wide that a ray enters long before it
     // reaches anything. One of those is only the answer when no ordinary building is hit.
     let best: any = null, bt = Infinity, wide: any = null, wt = Infinity; const o = ray.origin, d = ray.direction;
@@ -205,8 +208,8 @@ export class City {
       const I = t.info; for (let k = 0; k < I.length; k += 7) {
         const x0 = t.cx + I[k] / 4, z1 = t.cz - I[k + 1] / 4, x1 = t.cx + I[k + 2] / 4, z0 = t.cz - I[k + 3] / 4, y0 = I[k + 4] / 4, y1 = I[k + 5] / 4; const big = x1 - x0 > 250 || z0 - z1 > 250 || z1 - z0 > 250; let lo = 0, hi = big ? wt : bt;
         let a = (x0 - o.x) / d.x, b = (x1 - o.x) / d.x; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); a = (z0 - o.z) / d.z; b = (z1 - o.z) / d.z; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); a = (y0 - o.y) / d.y; b = (y1 - o.y) / d.y; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b));
-        if (big) { if (lo <= hi && lo < wt) { wt = lo; wide = { id: `${t.key}:${k / 7}`, name: t.names?.[I[k + 6]] ?? '', use:t.uses?.[k/7], x: (x0 + x1) / 2, z: (z0 + z1) / 2, base: y0, top: y1, box: [x0, z0, x1, z1], point: o.clone().addScaledVector(d, lo) }; } continue; }
-        if (lo <= hi && lo < bt) { bt = lo; best = { id: `${t.key}:${k / 7}`, name: t.names?.[I[k + 6]] ?? '', use:t.uses?.[k/7], x: (x0 + x1) / 2, z: (z0 + z1) / 2, base: y0, top: y1, box: [x0, z0, x1, z1], point: o.clone().addScaledVector(d, lo) }; }
+        if (big) { if (lo <= hi && lo < wt) { wt = lo; wide = { id: `${t.key}:${k / 7}`, name: t.names?.[I[k + 6]] ?? '', use:t.uses?.[k/7], municipal:t.municipal?.[k/7*4] ? {floors:t.municipal[k/7*4+1],year:t.municipal[k/7*4+2],iou:t.municipal[k/7*4+3]/1000}:undefined, x: (x0 + x1) / 2, z: (z0 + z1) / 2, base: y0, top: y1, box: [x0, z0, x1, z1], point: o.clone().addScaledVector(d, lo) }; } continue; }
+        if (lo <= hi && lo < bt) { bt = lo; best = { id: `${t.key}:${k / 7}`, name: t.names?.[I[k + 6]] ?? '', use:t.uses?.[k/7], municipal:t.municipal?.[k/7*4] ? {floors:t.municipal[k/7*4+1],year:t.municipal[k/7*4+2],iou:t.municipal[k/7*4+3]/1000}:undefined, x: (x0 + x1) / 2, z: (z0 + z1) / 2, base: y0, top: y1, box: [x0, z0, x1, z1], point: o.clone().addScaledVector(d, lo) }; }
       }
     }
     return best ?? wide;

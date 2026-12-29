@@ -83,13 +83,14 @@ export class PhysicsLab{
     try{
       basis=await new Promise<WindBasis>((resolve,reject)=>{
         const w=new Worker(new URL('../engine/wind.worker.ts',import.meta.url),{type:'module'});
-        const timer=window.setTimeout(()=>finish(undefined,new Error('Worker timeout')),18000);
+        const timer=window.setTimeout(()=>finish(undefined,new Error('Worker timeout')),d.step<8?90000:18000);
         const finish=(value?:WindBasis,error?:Error)=>{window.clearTimeout(timer);w.terminate();if(value)resolve(value);else reject(error??new Error('Wind worker failed'));};
         w.onmessage=e=>finish(e.data.basis,e.data.error?new Error(e.data.error):undefined);
         w.onerror=()=>finish(undefined,new Error('Wind worker failed'));w.onmessageerror=()=>finish(undefined,new Error('Wind worker message failed'));
         w.postMessage({id:1,district:d});
       });
-    }catch{
+    }catch(e){
+      if(d.step<8)throw new Error('High-detail wind worker unavailable or timed out. Choose an 8 m grid.');
       this.fallback=true;this.status='Worker unavailable — solving on main thread…';this.refreshHud();this.refreshPanel();
       await new Promise<void>(resolve=>window.setTimeout(resolve,0));basis=solveWindBasis(d);
     }
@@ -107,9 +108,9 @@ export class PhysicsLab{
     try{result=await new Promise<SolarHorizon>((resolve,reject)=>{
       const worker=new Worker(new URL('../engine/solar.worker.ts',import.meta.url),{type:'module'});
       const end=(value?:SolarHorizon)=>{clearTimeout(timer);worker.terminate();value?resolve(value):reject(Error('Solar horizon worker failed'));};
-      const timer=window.setTimeout(()=>end(),25000);
+      const timer=window.setTimeout(()=>end(),d.step<8?90000:25000);
       worker.onmessage=e=>end(e.data.horizon);worker.onerror=()=>end();worker.onmessageerror=()=>end();worker.postMessage({district:d,roofs});
-    });}catch{result=makeHorizon(d,roofs);}
+    });}catch{if(d.step<8)throw new Error('High-detail solar worker unavailable or timed out. Choose an 8 m grid.');result=makeHorizon(d,roofs);}
     this.horizons.set(key,result);return result;
   }
   private async calculate(){
@@ -340,6 +341,7 @@ export class PhysicsLab{
       h('div',{class:'physics-tabs'},btn('Wind',()=>choose('wind'),this.mode==='wind'),btn('Exposure',()=>choose('exposure'),this.mode==='exposure'),btn('Solar',()=>choose('solar'),this.mode==='solar'),btn('Sound',()=>choose('sound'),this.mode==='sound'),btn('CFD import',()=>choose('cfd'),this.mode==='cfd'),btn('Off',()=>choose('off'),this.mode==='off')),
       this.dataError?btn('Retry loading physics data',()=>void this.setMode(this.mode==='off'?'wind':this.mode)):null,
       this.status?h('p',{class:'phys-readout',role:'status'},this.status):null,
+      d&&this.en.city.meta.municipal?h('p',{class:'quiet'},'Geometry-aligned '+d.step+' m receiver grid · '+(d.n*d.n).toLocaleString()+' cells. Modelled roof heights; no validated CFD. '+(d.step<8?'High detail may take longer to solve.':'Select the 4 m study area for a finer grid.')):null,
       this.mode!=='off'&&d?h('div',{class:'chips physics-actions'},btn('3D',()=>{this.planView=false;this.centre();this.refreshPanel();},!this.planView),btn('Plan',()=>{this.planView=true;this.centre();this.refreshPanel();},this.planView),btn('Centre map',()=>this.centre()),this.field?btn('Export result',()=>this.exportField()):null,btn('Grid CSV',()=>this.exportGrid())):null,
       this.mode==='exposure'?slider('Exceedance threshold',2,15,.5,this.exposureThreshold,' m/s',v=>{this.exposureThreshold=v;this.scheduleDraw();}):null,
       this.mode==='exposure'?h('label',{class:'phys-select-label physics-inline-select'},'Colour range',h('select',{class:'phys-select','aria-label':'Exposure colour range',onchange:(e:Event)=>{this.exposureScale=+(e.target as HTMLSelectElement).value;this.draw();}},...[10,20,50,100].map(v=>h('option',{value:v,selected:v===this.exposureScale},'0–'+v+'%')))):null,
@@ -373,7 +375,7 @@ export class PhysicsLab{
       this.mode==='cfd'?section('External CFD cases'):null,
       this.mode==='cfd'?h('p',{class:'quiet'},'Export the sampling grid CSV and sample your CFD model on the open cells. Import v1 JSON: districtId, label, solver, heightM, n, step, x0, z0, cases [{fromDeg, referenceMps, east, south, up}]. Arrays are row-major; null at solid cells. No automatic scaling or interpolation; external results are not independently validated.'):null,
       this.mode==='wind'?section('Potential flow'):null,
-      this.mode==='wind'?h('p',{class:'quiet'},'Solve ∇²φ = 0 on an 8 m masked grid. Solid faces have zero normal flux; velocity is the gradient of potential. No viscosity, turbulence, vertical flow or validated pedestrian comfort.'):null,
+      this.mode==='wind'?h('p',{class:'quiet'},'Solve ∇²φ = 0 on a '+(d?.step??8)+' m masked grid. Solid faces have zero normal flux; velocity is the gradient of potential. No viscosity, turbulence, vertical flow or validated pedestrian comfort.'):null,
       this.mode==='wind'&&b?h('p',{class:'phys-readout'},'Iterations: '+b.iterations+' · residual '+b.residual.toExponential(2)+(b.converged?' · converged':' · iteration cap')):null,
       this.mode==='sound'?section('Outdoor acoustics'):null,
       this.mode==='sound'?h('p',{class:'quiet'},'Ideal source, 3D spherical spreading and optional single-edge Fresnel screening by approximate mapped heights and terrain. No ground impedance, reflections, atmospheric absorption or calibrated noise source.'):null,

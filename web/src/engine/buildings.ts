@@ -4,24 +4,27 @@ import { CITY } from '../../../shared/city.ts';
 import { COMMON_FRAG, COMMON_VERT, U } from './env.ts';
 
 const VERT = COMMON_VERT + /* glsl */ `
-attribute vec4 pos4; attribute vec4 attr; attribute vec4 sem; attribute vec4 yr4; uniform float uYear; varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec2 vS; varying vec2 vL;
+attribute vec4 pos4; attribute vec4 attr; attribute vec4 sem; attribute vec4 yr4; uniform float uYear; varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec4 vS; varying vec2 vL;
 // yr4 holds the year a building was built, low byte then high; a tile without it reads as zero, which always shows
-void main(){ vec4 w=modelMatrix*vec4(pos4.xyz,1.); vW=w.xyz; vP=w.xyz-modelMatrix[3].xyz; vL=vP.xz; vH=pos4.w*4095.875; vA=floor(attr*255.+.5); vS=floor(sem.xy*255.+.5); gl_Position=projectionMatrix*viewMatrix*w;
+void main(){ vec4 w=modelMatrix*vec4(pos4.xyz,1.); vW=w.xyz; vP=w.xyz-modelMatrix[3].xyz; vL=vP.xz; vH=pos4.w*4095.875; vA=floor(attr*255.+.5); vS=floor(sem*255.+.5); gl_Position=projectionMatrix*viewMatrix*w;
   if(floor(yr4.x*255.+.5)+floor(yr4.y*255.+.5)*256.>uYear) gl_Position=vec4(2.,2.,2.,1.); }`;
 
 // styles: 0 wood 1 brick 2 brownstone 3 stone 4 concrete 5 glass 6 industrial 7 civic 8 structure 9 modern
 const FRAG = COMMON_FRAG + /* glsl */ `
-varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec2 vS; varying vec2 vL; uniform float uMode,uMaskLo,uBuildingMode,uBuildingFilter; uniform vec3 uUsePal[9];
+varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec4 vS; varying vec2 vL; uniform float uMode,uMaskLo,uBuildingMode,uBuildingFilter; uniform vec3 uUsePal[9];
 vec3 pick(vec3 a,vec3 b,vec3 c,vec3 d,float r){return r<.25?a:r<.5?b:r<.75?c:d;}
 void main(){
   REFLCLIP
   if(uMode>1.5){ int owner=int(vS.y+.5); if(owner>0 ? ((int(uMaskLo+.5)>>(owner-1))&1)==1 : farMasked(vL,uMaskLo)) discard; }
   vec3 N=normalize(cross(dFdx(vP),dFdy(vP))); vec3 V=normalize(cameraPosition-vW); if(dot(N,V)<0.) N=-N;
+  if(uBuildingMode>1.5&&uStudioLook<1.5){vec3 pc=vS.w>0.?vec3(.09,.56,.46):vec3(.57,.59,.60);gl_FragColor=vec4(uStudioLook>.5?modelFog(modelLight(pc,N,vW),vW,cameraPosition):fog(lit(pc,N,vW,1.),vW,cameraPosition),1.);return;}
   if(uBuildingMode>.5&&uStudioLook<1.5){ int cat=clamp(int(vS.x+.5),0,8); vec3 pc=uUsePal[cat]; if(uBuildingFilter>=0.&&int(uBuildingFilter+.5)!=cat) pc=mix(vec3(.09,.105,.12),vec3(dot(pc,vec3(.25,.65,.10))),.12); float shade=.68+.32*max(0.,dot(N,normalize(vec3(-.35,.8,-.5)))); gl_FragColor=vec4(uStudioLook>.5?modelFog(modelLight(pc,N,vW),vW,cameraPosition):fog(pc*shade*1.45,vW,cameraPosition),1.); return; }
   int st=int(vA.x+.5); float r=floor(vA.y+.5)/255., H=floor(vA.z+.5); int tint=int(vA.w+.5); float r2=fract(r*7.31+.13), r3=fract(r*17.7+.41); float px=max(length(dFdx(vP)),length(dFdy(vP)));
   if(uStudioLook>.5){
     // Distinct roof planes and warm facades; restrained, stable colours, no invented luminous windows.
-    vec3 wall=mix(vec3(.65,.65,.60),vec3(.88,.85,.78),r);
+    vec3 wall=mix(vec3(.63,.63,.59),vec3(.91,.89,.82),r);
+    if(st==0&&tint==0&&H<17.)wall=mix(wall,pick(vec3(.75,.42,.34),vec3(.42,.62,.65),vec3(.78,.68,.43),vec3(.65,.75,.68),r2),.43);
+    float modelFloor=vS.z>0.&&vS.w>0.?clamp(vS.w/(4.*vS.z),2.1,5.5):3.1;
     vec3 roof=pick(vec3(.16,.27,.31),vec3(.43,.20,.16),vec3(.25,.37,.31),vec3(.39,.42,.43),r2);
     if(H>18.||st==6)roof=mix(vec3(.42,.46,.47),vec3(.65,.66,.64),r2);
     if(tint==9){wall=vec3(.91,.90,.85);roof=vec3(.73,.75,.73);}
@@ -31,7 +34,7 @@ void main(){
     // Muted facade recesses only when larger than a screen pixel. No random textures.
     if(N.y<.26&&uStudioLook<1.5&&st!=8&&tint!=9){
       float along=dot(vP.xz,normalize(vec2(-N.z,N.x)+vec2(.0001)));
-      float win=(1.-smoothstep(.21,.21+px/2.8,abs(fract(along/2.8+.13)-.5)))*(1.-smoothstep(.22,.22+px/3.1,abs(fract(vP.y/3.1)-.52)));
+      float win=(1.-smoothstep(.21,.21+px/2.8,abs(fract(along/2.8+.13)-.5)))*(1.-smoothstep(.22,.22+px/modelFloor,abs(fract(vH/modelFloor)-.52)));
       recess=win*(1.-smoothstep(.40,1.0,px));alb=mix(alb,alb*vec3(.52,.62,.70),recess*.66);
     }
     vec3 c=modelLight(alb,N,vW);if(uStudioLook<1.5){float fr=pow(1.-max(0.,dot(N,V)),4.);c+=vec3(.31,.43,.50)*recess*(.06+.25*fr);c*=mix(.84,1.,smoothstep(0.,3.5,vH));}gl_FragColor=vec4(modelFog(c,vW,cameraPosition),1.);return;
@@ -50,6 +53,7 @@ void main(){
   ${CITY.northernExperiences ? 'if(tint==0 && H<15. && (st==0||st==1||st==3)){ roof=pick(vec3(.36,.115,.08),vec3(.095,.24,.31),vec3(.15,.32,.20),vec3(.40,.41,.43),r2); roof=mix(roof,vec3(.66,.55,.27),step(.92,r3)); }' : ''}
   if(tint==2){ wall=vec3(.13,.21,.30); fh=3.8; ww=1.5; wf=.97; wfh=.9; glass=1.; }
   if(tint==9){ wall=vec3(.84,.84,.82); roof=vec3(.80,.80,.78); }
+  if(vS.z>0.&&vS.w>0.)fh=clamp(vS.w/(4.*vS.z),2.1,5.5);
   wall=mix(vec3(dot(wall,vec3(.333))),wall,.92); wall*=.92+.18*r3;
   float up=N.y, spec=0.; vec3 alb; vec3 emit=vec3(0.); float ao=1.;
   if(up>.32){ alb=roof*(.9+.2*r3); float pitched=1.-smoothstep(.93,.985,up); alb*=.94+.1*noise(vP.xz*.07+r);

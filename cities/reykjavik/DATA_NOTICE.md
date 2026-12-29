@@ -52,3 +52,13 @@ may change in a later bake. Do not use for navigation or safety decisions.
   from the same source datasets. Heights missing from source are estimated.
   The wind and acoustic calculations are illustrative numerical models,
   not validated forecasts or measurements.
+
+## Phase 7 municipal footprint supplement
+
+Derived polygon geometry: Reykjavíkurborg, LUKR, public open-data layer
+[Byggingar_upplysingar](https://lukrgatt.reykjavik.is/server/rest/services/OpinGognTolfraedi/Byggingar_upplysingar/MapServer/0),
+retrieved 29 December 2026. The municipal data portal describes its city
+centre dataset as open. Only building geometry and non-personal attributes
+were requested. The package retains baseline OpenStreetMap/Overture data
+and their existing notices. No official roof heights, colors, ownership,
+valuation, address or resident data are included in this municipal supplement.

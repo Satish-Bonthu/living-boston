@@ -157,3 +157,7 @@ body[data-city-look="model"] .look-switch,body[data-city-look="live"] .look-swit
 /* The scientific plot guide controls sit together below the field legend. */
 .d-physics .physics-guides{display:flex;flex-wrap:wrap;gap:5px;margin:9px 0 11px;padding:7px 0;border-bottom:1px solid #d6e1e0}
 .d-physics .physics-guides button{padding:6px 9px;font-size:11px}
+.municipal-summary{margin:9px 0;padding:12px;border:1px solid #8baeb83b;border-radius:9px;background:#15383a33}
+.municipal-summary b{font-size:16px}.municipal-summary .quiet{line-height:1.5;margin:8px 0}.municipal-summary a{font-size:12px;color:#8ed5c3}
+.municipal-detail{margin:12px 0 0;padding:8px 0;border-top:1px solid #8baeb83b}.municipal-detail .quiet{font-size:11px;line-height:1.45}
+.municipal-summary .chips button.on{background:#e3ca8d;color:#192521;border-color:#e3ca8d}
