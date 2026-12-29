@@ -62,3 +62,13 @@ centre dataset as open. Only building geometry and non-personal attributes
 were requested. The package retains baseline OpenStreetMap/Overture data
 and their existing notices. No official roof heights, colors, ownership,
 valuation, address or resident data are included in this municipal supplement.
+
+## Terrain correction in the Phase 8 ground-fix archive
+
+Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.
+
+[Copernicus WorldDEM-30 licence](https://docs.sentinel-hub.com/api/latest/static/files/data/dem/resources/license/License-COPDEM-30.pdf).
+GLO-30 is an edited surface model, smoothed as an approximation of bare-earth
+elevation. No municipal LiDAR or surveyed pier heights were used.

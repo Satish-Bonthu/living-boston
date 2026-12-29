@@ -12,3 +12,20 @@ Refresh explicitly from the repository root with Python dependencies `numpy pill
 python tools/municipal/planning.py
 ```
 The generated PNGs and manifest are versioned under `cities/reykjavik/static/planning/`. No external planning API calls are made by browsers; a refresh does not happen automatically.
+
+## Phase 8 terrain correction
+
+The corrected city archive replaces the old problematic elevation grid with
+[Copernicus GLO-30](https://registry.opendata.aws/copernicus-dem/) (four public
+COGs, N63–64 W022–23), an edited 30 m-class digital surface model. The
+31.25 m model grid is smoothed to approximate terrain, and the original
+tile topology is retained. Pier deck levels, bridge clearance and bare-earth
+heights are approximate; municipal DTM, LiDAR and authored city models are
+not used.
+
+Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.
+
+[Licence for Copernicus DEM instance COP-DEM-GLO-30-F](https://docs.sentinel-hub.com/api/latest/static/files/data/dem/resources/license/License-COPDEM-30.pdf).
+No endorsement is implied. See [reproduction and checks](../../docs/REYKJAVIK_PHASE_8_GROUND_FIX.md).
