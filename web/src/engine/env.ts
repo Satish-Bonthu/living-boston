@@ -11,6 +11,9 @@ export const U = {
   uNoise: { value: null as THREE.Texture | null }, uHeight: { value: null as THREE.Texture | null }, uHeightBox: { value: new THREE.Vector4(0, 0, 1, 1) },
   uCloudOff: { value: new THREE.Vector2() }, uCloud: f(0.2), uWind: { value: new THREE.Vector2(1, 0) }, uTide: f(0), uWave: f(0.4),
   uRefl: f(0), uReflOn: f(0), uReflTex: { value: null as THREE.Texture | null }, uRes: { value: new THREE.Vector2(1, 1) }, uTraffic: f(0.5), uTrafficOn: f(1), uRoadTrafficMesh: f(0), uXray: f(0), uPx: f(0.001), uMoonDir: v3(-0.4, 0.5, 0.2), uMoon: f(0), uFlash: f(0), uPlain: f(0), uStudioLook: f(0), uBuildingMode: f(0), uBuildingFilter: f(-1),
+  uPlanMode:f(0),uPlanFilter:f(-1),uPlanZone:f(0),uPlanProject:f(0),uPlanBuilding:f(0),uPlanFine:f(0),
+  uPlanCoarseTex:{value:null as THREE.Texture|null},uPlanFineTex:{value:null as THREE.Texture|null},uPlanPalette:{value:null as THREE.Texture|null},
+  uPlanCoarseBox:{value:new THREE.Vector4(0,0,1,1)},uPlanFineBox:{value:new THREE.Vector4(0,0,1,1)},
 };
 
 export const COMMON_FRAG = /* glsl */ `

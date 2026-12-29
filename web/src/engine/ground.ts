@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PLANNING_FRAG } from './planning-data.ts';
 import { COMMON_FRAG, COMMON_VERT, U } from './env.ts';
 
 // index order must match MAT in tools/bake/bake.py  [day colour]
@@ -16,7 +17,7 @@ attribute vec4 pos4; attribute vec4 attr; varying vec3 vW; varying float vAlong;
 void main(){ vec4 A=floor(attr*255.+.5); vec4 w=modelMatrix*vec4(pos4.xyz,1.); vW=w.xyz; vL=pos4.xz*2047.9375; vMat=A.x; vAcross=A.y/127.5-1.; vW8=A.z*.25; vInfo=A.w; vAlong=pos4.w*8191.75; gl_Position=projectionMatrix*viewMatrix*w; }`
   ;
 
-const FRAG = COMMON_FRAG + /* glsl */ `
+const FRAG = COMMON_FRAG + PLANNING_FRAG + /* glsl */ `
 varying vec3 vW; varying float vAlong; varying float vMat; varying float vW8; varying float vInfo; varying float vAcross; varying vec2 vL;
 uniform vec3 uPal[41]; uniform float uBuildingMode; uniform float uMode; uniform vec2 uFarO; uniform float uMaskLo;
 float band(float x,float c,float w,float aa){return 1.-smoothstep(w,w+max(.005,aa),abs(x-c));}
@@ -58,6 +59,7 @@ void main(){
     if(m==7)alb=vec3(.79,.74,.61);
     if(m==20||m==21||m==36)alb=vec3(.53,.55,.53);
     if(uBuildingMode>.5||uStudioLook>1.5)alb=mix(vec3(.62,.65,.66),alb,roads?.45:.14);
+    alb=planColor(alb,vW.xz,roads?.18:.75);
     gl_FragColor=vec4(modelFog(modelLight(alb,N,vW),vW,cameraPosition),1.);return;
   }
   if(veg||m==10||m==13){
@@ -110,6 +112,7 @@ void main(){
   c+=emit;
   if(uXray>.01){ float g=max(0.,1.-abs(fract(vW.x/200.)-.5)*200./max(px*1.2,.6))*0.; c=mix(c,c*.32+vec3(.012,.018,.026),uXray); }
   if(uBuildingMode>.5)c=mix(c,vec3(dot(c,vec3(.25,.65,.10)))*.65,.85);
+  c=planColor(c,vW.xz,.48);
   gl_FragColor=vec4(fog(c,vW,cameraPosition),1.);
 }`;
 

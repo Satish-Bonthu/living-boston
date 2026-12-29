@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BUILDING_USE } from './building-use.ts';
 import { CITY } from '../../../shared/city.ts';
+import { PLANNING_FRAG } from './planning-data.ts';
 import { COMMON_FRAG, COMMON_VERT, U } from './env.ts';
 
 const VERT = COMMON_VERT + /* glsl */ `
@@ -10,15 +11,15 @@ void main(){ vec4 w=modelMatrix*vec4(pos4.xyz,1.); vW=w.xyz; vP=w.xyz-modelMatri
   if(floor(yr4.x*255.+.5)+floor(yr4.y*255.+.5)*256.>uYear) gl_Position=vec4(2.,2.,2.,1.); }`;
 
 // styles: 0 wood 1 brick 2 brownstone 3 stone 4 concrete 5 glass 6 industrial 7 civic 8 structure 9 modern
-const FRAG = COMMON_FRAG + /* glsl */ `
+const FRAG = COMMON_FRAG + PLANNING_FRAG + /* glsl */ `
 varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec4 vS; varying vec2 vL; uniform float uMode,uMaskLo,uBuildingMode,uBuildingFilter; uniform vec3 uUsePal[9];
 vec3 pick(vec3 a,vec3 b,vec3 c,vec3 d,float r){return r<.25?a:r<.5?b:r<.75?c:d;}
 void main(){
   REFLCLIP
   if(uMode>1.5){ int owner=int(vS.y+.5); if(owner>0 ? ((int(uMaskLo+.5)>>(owner-1))&1)==1 : farMasked(vL,uMaskLo)) discard; }
   vec3 N=normalize(cross(dFdx(vP),dFdy(vP))); vec3 V=normalize(cameraPosition-vW); if(dot(N,V)<0.) N=-N;
-  if(uBuildingMode>1.5&&uStudioLook<1.5){vec3 pc=vS.w>0.?vec3(.09,.56,.46):vec3(.57,.59,.60);gl_FragColor=vec4(uStudioLook>.5?modelFog(modelLight(pc,N,vW),vW,cameraPosition):fog(lit(pc,N,vW,1.),vW,cameraPosition),1.);return;}
-  if(uBuildingMode>.5&&uStudioLook<1.5){ int cat=clamp(int(vS.x+.5),0,8); vec3 pc=uUsePal[cat]; if(uBuildingFilter>=0.&&int(uBuildingFilter+.5)!=cat) pc=mix(vec3(.09,.105,.12),vec3(dot(pc,vec3(.25,.65,.10))),.12); float shade=.68+.32*max(0.,dot(N,normalize(vec3(-.35,.8,-.5)))); gl_FragColor=vec4(uStudioLook>.5?modelFog(modelLight(pc,N,vW),vW,cameraPosition):fog(pc*shade*1.45,vW,cameraPosition),1.); return; }
+  if(uPlanMode<.5&&uBuildingMode>1.5&&uStudioLook<1.5){vec3 pc=vS.w>0.?vec3(.09,.56,.46):vec3(.57,.59,.60);gl_FragColor=vec4(uStudioLook>.5?modelFog(modelLight(pc,N,vW),vW,cameraPosition):fog(lit(pc,N,vW,1.),vW,cameraPosition),1.);return;}
+  if(uPlanMode<.5&&uBuildingMode>.5&&uStudioLook<1.5){ int cat=clamp(int(vS.x+.5),0,8); vec3 pc=uUsePal[cat]; if(uBuildingFilter>=0.&&int(uBuildingFilter+.5)!=cat) pc=mix(vec3(.09,.105,.12),vec3(dot(pc,vec3(.25,.65,.10))),.12); float shade=.68+.32*max(0.,dot(N,normalize(vec3(-.35,.8,-.5)))); gl_FragColor=vec4(uStudioLook>.5?modelFog(modelLight(pc,N,vW),vW,cameraPosition):fog(pc*shade*1.45,vW,cameraPosition),1.); return; }
   int st=int(vA.x+.5); float r=floor(vA.y+.5)/255., H=floor(vA.z+.5); int tint=int(vA.w+.5); float r2=fract(r*7.31+.13), r3=fract(r*17.7+.41); float px=max(length(dFdx(vP)),length(dFdy(vP)));
   if(uStudioLook>.5){
     // Distinct roof planes and warm facades; restrained, stable colours, no invented luminous windows.
@@ -37,6 +38,7 @@ void main(){
       float win=(1.-smoothstep(.21,.21+px/2.8,abs(fract(along/2.8+.13)-.5)))*(1.-smoothstep(.22,.22+px/modelFloor,abs(fract(vH/modelFloor)-.52)));
       recess=win*(1.-smoothstep(.40,1.0,px));alb=mix(alb,alb*vec3(.52,.62,.70),recess*.66);
     }
+    if(uPlanBuilding>.5)alb=planColor(alb,vW.xz,.40);
     vec3 c=modelLight(alb,N,vW);if(uStudioLook<1.5){float fr=pow(1.-max(0.,dot(N,V)),4.);c+=vec3(.31,.43,.50)*recess*(.06+.25*fr);c*=mix(.84,1.,smoothstep(0.,3.5,vH));}gl_FragColor=vec4(modelFog(c,vW,cameraPosition),1.);return;
   }
   vec3 wall,roof; float fh=3.3, ww=2.6, wf=.46, wfh=.5; float glass=0.;
@@ -101,6 +103,7 @@ void main(){
   ${'' /* aviation beacons on the tallest roofs */}
   if(H>120.&&vH>H-3.5&&up<.5) c+=vec3(1.,.05,.02)*uLamps*.22*(.35+.65*smoothstep(-.2,.8,sin(uTime*1.6+r*20.)));
   if(uXray>.01){ c=mix(c,c*.28+vec3(.012,.018,.026),uXray); }
+  if(uPlanBuilding>.5)c=planColor(c,vW.xz,.35);
   gl_FragColor=vec4(fog(c,vW,cameraPosition),1.);
 }`;
 export function buildingMaterial(far: boolean) {

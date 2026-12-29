@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { PLANNING_FRAG } from './planning-data.ts';
 import { COMMON_FRAG, COMMON_VERT, U } from './env.ts';
 
-const FRAG = COMMON_FRAG + /* glsl */ `
+const FRAG = COMMON_FRAG + PLANNING_FRAG + /* glsl */ `
 varying vec3 vW; varying vec2 vL;
 uniform float uMode,uMaskLo,uInland; uniform sampler2D uShore,uReflTex; uniform vec4 uShoreBox; uniform vec2 uRes;
 
@@ -25,6 +26,7 @@ void main(){
     if(uStudioLook>1.5){coast=vec3(.36,.49,.53);deep=vec3(.24,.35,.40);}
     vec3 c=mix(coast,deep,smoothstep(0.,.42,sd));
     c=mix(c,vec3(.42,.55,.59),pow(1.-max(V.y,0.),5.)*.30);
+    c=planColor(c,vW.xz,.62);
     gl_FragColor=vec4(modelFog(c,vW,cameraPosition),1.);return;
   }
   // body: green-grey in the shallows, deepening to a cold Atlantic blue
@@ -61,6 +63,7 @@ void main(){
     c+=(vec3(.8)*foam*.22+vec3(.75)*cap)*(uSunCol*.19+uSkyCol*.6);
   }
   if(uXray>.01) c=mix(c,c*.3+vec3(.008,.016,.026),uXray);
+  c=planColor(c,vW.xz,.42);
   gl_FragColor=vec4(fog(c,vW,cameraPosition),1.);
 }`;
 const VERT = COMMON_VERT + 'attribute vec4 pos4; varying vec3 vW; varying vec2 vL; void main(){ vec4 w=modelMatrix*vec4(pos4.xyz,1.); vW=w.xyz; vL=pos4.xz*2047.9375; gl_Position=projectionMatrix*viewMatrix*w; }';
