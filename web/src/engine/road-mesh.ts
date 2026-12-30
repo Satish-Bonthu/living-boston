@@ -130,3 +130,95 @@ export function repairRoads(s:Sections,parts:SurfacePart[]){
   s.op=Float32Array.from(pos);s.oa=Uint8Array.from(attr);s.oi=pos.length/4<65536?Uint16Array.from(idx):Uint32Array.from(idx);
   return {traffic,original,repaired};
 }
+
+
+/** Offline surface bake. Every material is clipped to the actual owner tile
+ * triangles; no landscape polygon may span water or float above the terrain.
+ * Reconstruct strip width normal to each centreline instead of inheriting
+ * long miter vertices at sharp bends. Shared endpoints have compact round joins.
+ */
+export type OverlaySource={s:Sections;dx:number;dz:number};
+type Face={v:V[];m:number;width:number;flags:number};
+const clampByte=(v:number)=>Math.round(Math.max(0,Math.min(255,v)));
+const round=(v:number)=>Math.max(-32768,Math.min(32767,Math.round(v)));
+const priority=(m:number,w:number)=>road(m,w)?(m>=30&&m<=32?3:2):m===27||m===28?1:0;
+function* faces(src:OverlaySource):Generator<Face>{
+  const {s,dx,dz}=src,p=s.op as Int16Array|undefined,a=s.oa as Uint8Array|undefined,i=s.oi as Uint16Array|Uint32Array|undefined;
+  if(!p||!a||!i)return;
+  for(let j=0;j<i.length;j+=3){
+    const b=i[j+2],m=a[i[j]*4],width=a[i[j]*4+2],flags=a[i[j]*4+3];
+    if(road(m,width)&&j+5<i.length&&i[j]===b+1&&i[j+1]===b+3&&i[j+3]===b&&i[j+4]===b+3&&i[j+5]===b+2&&a[b*4+1]===0&&a[(b+1)*4+1]===255&&a[(b+2)*4+1]===0&&a[(b+3)*4+1]===255){
+      const L=vertex(p,a,b,dx,dz),R=vertex(p,a,b+1,dx,dz),U=vertex(p,a,b+2,dx,dz),W=vertex(p,a,b+3,dx,dz);
+      const A=lerp(L,R,.5),B=lerp(U,W,.5),vx=B.x-A.x,vz=B.z-A.z,len=Math.hypot(vx,vz);
+      if(len>.03){
+        // Orientation determined from the original left/right ordering.
+        const sign=(R.x-L.x)*(-vz)+(R.z-L.z)*vx>=0?1:-1,hw=width/8;
+        const nx=-vz/len*hw*sign,nz=vx/len*hw*sign;
+        const edge=(v:V,k:number)=>({...v,x:v.x+nx*k,z:v.z+nz*k,a:k<0?0:255});
+        const l=edge(A,-1),r=edge(A,1),u=edge(B,-1),w=edge(B,1);
+        yield {v:[r,w,l],m,width,flags};yield {v:[l,w,u],m,width,flags};
+        // Repair only endpoints where a source strip diverged from its
+        // normal cross-section. The round join cannot exceed road half-width.
+        for(const [P,E,F] of [[A,L,R],[B,U,W]] as [V,V,V][]){
+          const err=Math.max(Math.hypot(E.x-P.x,E.z-P.z),Math.hypot(F.x-P.x,F.z-P.z));
+          const skew=Math.max(Math.abs((E.x-P.x)*vx+(E.z-P.z)*vz),Math.abs((F.x-P.x)*vx+(F.z-P.z)*vz))/len;
+          if(err<=hw*1.08&&skew<=hw*.12)continue;
+          for(let k=0;k<8;k++){
+            const q=(i:number):V=>({...P,x:P.x+hw*Math.cos(i*Math.PI/4),z:P.z+hw*Math.sin(i*Math.PI/4),a:128});
+            yield {v:[P,q(k),q(k+1)],m,width:0,flags:255};
+          }
+        }
+        j+=3;continue;
+      }
+    }
+    yield {v:[vertex(p,a,i[j],dx,dz),vertex(p,a,i[j+1],dx,dz),vertex(p,a,i[j+2],dx,dz)],m,width,flags};
+  }
+}
+/** Bake geometry into the owning tile, then quantize and reject zero-area
+ * faces. A 12.5 cm offset is deliberate: it exceeds the 6.25 cm codec step
+ * and prevents depth fighting between co-located terrain and overlays. */
+export function conformOverlay(sources:OverlaySource[],land:LandSurface,half:number){
+  const pos:number[]=[],attr:number[]=[],idx:number[][]=[[],[],[],[]];
+  let input=0,output=0;
+  for(const src of sources)for(const f of faces(src)){
+    const bb=bounds(f.v);
+    if(bb[0]>half||bb[2]<-half||bb[1]>half||bb[3]<-half||Math.abs(cross(f.v[0],f.v[1],f.v[2]))<EPS)continue;
+    input++;
+    for(const t of land.candidates(bb[0],bb[1],bb[2],bb[3])){
+      const poly=clip(f.v,t);if(poly.length<3)continue;
+      const vv=poly.map(q=>{
+        const v=project(t,q);return [round(v.x*Q),round((v.y-.012+.125)*Q),round(v.z*Q),round(v.s),clampByte(v.a)];
+      });
+      const good:number[]=[];
+      for(let k=1;k+1<vv.length;k++){
+        const A=vv[0],B=vv[k],C=vv[k+1],det=(B[0]-A[0])*(C[2]-A[2])-(B[2]-A[2])*(C[0]-A[0]);
+        if(det===0)continue;
+        // Drop sliver triangles whose quantized centroid lands outside the
+        // supporting surface or jumps to another elevated surface.
+        const x=(A[0]+B[0]+C[0])/(3*Q),z=(A[2]+B[2]+C[2])/(3*Q),
+          y=(A[1]+B[1]+C[1])/(3*Q),h=land.height(x,z);
+        if(h===null||Math.abs(y-h-.125)>.35)continue;
+        good.push(0,...(det<0?[k,k+1]:[k+1,k]));
+      }
+      if(!good.length)continue;
+      const start=pos.length/4;
+      for(const v of vv){pos.push(v[0],v[1],v[2],v[3]);attr.push(f.m,v[4],f.width,f.flags);}
+      for(const k of good)idx[priority(f.m,f.width)].push(start+k);
+      output+=good.length/3;
+    }
+  }
+  const count=idx.reduce((n,v)=>n+v.length,0),indices=pos.length/4<65536?new Uint16Array(count):new Uint32Array(count);
+  let at=0;for(const a of idx){indices.set(a,at);at+=a.length;}
+  return {op:Int16Array.from(pos),oa:Uint8Array.from(attr),oi:indices,input,output};
+}
+
+export function packLanes(lanes:Float32Array){
+  const out=new Int16Array(lanes.length);
+  for(let j=0;j<lanes.length;j+=LANE_STRIDE)for(let k=0;k<LANE_STRIDE;k++)out[j+k]=round(lanes[j+k]*(k<6?16:k<8?4:1));
+  return out;
+}
+export function unpackLanes(lanes:Int16Array|undefined){
+  const out=new Float32Array(lanes?.length??0);if(!lanes)return out;
+  for(let j=0;j<lanes.length;j+=LANE_STRIDE)for(let k=0;k<LANE_STRIDE;k++)out[j+k]=lanes[j+k]/(k<6?16:k<8?4:1);
+  return out;
+}

@@ -27,7 +27,11 @@ function geom(p: Int16Array | Float32Array, a: Uint8Array, i: Uint16Array | Uint
   g.setAttribute('pos4', once(new THREE.BufferAttribute(p, 4, p instanceof Int16Array)));
   g.setAttribute('attr', once(new THREE.BufferAttribute(a, 4, true))); g.setIndex(once(new THREE.BufferAttribute(i, 1)));
   if(sem)g.setAttribute('sem',once(new THREE.BufferAttribute(sem,4,true)));
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 40 / scale, 0), r / scale);
+  // Use the actual local mesh bounds, not an assumed 40 m elevation.
+  let loX=Infinity,loY=Infinity,loZ=Infinity,hiX=-Infinity,hiY=-Infinity,hiZ=-Infinity;
+  const n=p instanceof Int16Array?32767:1;
+  for(let k=0;k<p.length;k+=4){const x=p[k]/n,y=p[k+1]/n,z=p[k+2]/n;loX=Math.min(loX,x);hiX=Math.max(hiX,x);loY=Math.min(loY,y);hiY=Math.max(hiY,y);loZ=Math.min(loZ,z);hiZ=Math.max(hiZ,z);}
+  if(p.length){const c=new THREE.Vector3((loX+hiX)/2,(loY+hiY)/2,(loZ+hiZ)/2);g.boundingSphere=new THREE.Sphere(c,Math.hypot(hiX-loX,hiY-loY,hiZ-loZ)/2+.01);}else g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),r/scale);
   return g;
 }
 
@@ -36,9 +40,16 @@ export class City {
   group = new THREE.Group();
   heightData!: Float32Array; meta!: CityMeta; version = '';
   private have: Record<string, Set<string>> = {};
+  private terrainBounds=new Map<string,[number,number]>();
+  private terrainRange(x:number,y:number,size:number):[number,number]{
+    const key=size+':'+x+','+y,cached=this.terrainBounds.get(key);if(cached)return cached;
+    const m=this.meta,dx=m.cell;let lo=Infinity,hi=-Infinity;
+    for(let z=y*size;z<=(y+1)*size;z+=dx)for(let e=x*size;e<=(x+1)*size;e+=dx){const h=this.height(e,-z);lo=Math.min(lo,h);hi=Math.max(hi,h);}
+    const result:[number,number]=[(lo+hi)/2,Math.max(25,(hi-lo)/2+20)];this.terrainBounds.set(key,result);return result;
+  }
   private tiles = new Map<string, Tile>();
   private queue: Tile[] = []; private inflight = 0; private ready: (() => void)[] = [];
-  private mats = { base: groundMaterial('base'), overlay: groundMaterial('overlay'), structure: groundMaterial('structure'), far: groundMaterial('far'), farov: groundMaterial('faroverlay'), bld: buildingMaterial(false), bldFar: buildingMaterial(true), water: waterMaterial('inland'), waterFar: waterMaterial('far'), sea: waterMaterial('sea') };
+  private mats = { base: groundMaterial('base'), overlay: groundMaterial('overlay'), structure: groundMaterial('structure'), far: groundMaterial('far'), farov: groundMaterial('faroverlay'), farstructure: groundMaterial('farstructure'), bld: buildingMaterial(false), bldFar: buildingMaterial(true), water: waterMaterial('inland'), waterFar: waterMaterial('far'), sea: waterMaterial('sea') };
   private treeGeo = [treeGeometry(1), treeGeometry(0)];
   quality = 1; detail = false; showTrees = true; frame = 0; /** counts tiles built, so dependants know the city changed */ built = 0; sea!: THREE.Mesh; loadedOnce = false; pending = 0;
   trafficTiles:{cx:number;cz:number;lanes:Float32Array}[]=[];
@@ -98,6 +109,7 @@ export class City {
       if (s.bp) { const o = new THREE.Mesh(geom(s.bp, s.ba, s.bi, R), this.mats.far); masked(o, 'gmask'); add(o, 0); }
       if (s.wp) { const o = new THREE.Mesh(geom(s.wp, s.wa, s.wi, R), this.mats.waterFar); masked(o, 'gmask'); add(o, 4); }
       if (s.op) { const o = new THREE.Mesh(geom(s.op, s.oa, s.oi, R), this.mats.farov); masked(o, 'gmask'); add(o, 1); }
+      if(s.sp){const o=new THREE.Mesh(geom(s.sp,s.sa,s.si,R),this.mats.farstructure);masked(o,'gmask');add(o,6);}
     } else if (t.kind === 'b' || t.kind === 'm') {
       const o = new THREE.Mesh(geom(s.p,s.a,s.i,R+400,s.sem??new Uint8Array(s.p.length)), this.mats.bld); add(o, 7, true); if (t.kind === 'b') { t.info = s.info.slice(); t.names = head.names; t.uses=s.use;t.municipal=s.municipal; } (t as any).bmesh = o; (t as any).dated = false; if (this.yearOn) void this.dated(t);
     } else if (t.kind === 'l') { const o = new THREE.Mesh(geom(s.p,s.a,s.i,3800,s.sem??new Uint8Array(s.p.length),32767/(head.q??16)),this.mats.bldFar); masked(o, 'bmask'); add(o,7,true);o.userData.depth=buildingDepthFar; (t as any).bmesh = o; (t as any).dated = false; if (this.yearOn) void this.dated(t); }
@@ -148,7 +160,7 @@ export class City {
     for (let ty = Math.max(Y0, fy - rr); ty <= Math.min(Y1 - 1, fy + rr); ty++) for (let tx = Math.max(X0, fx - rr); tx <= Math.min(X1 - 1, fx + rr); tx++) {
       const cx = tx * 1000 + 500, cz = -(ty * 1000 + 500), d = Math.max(1, Math.hypot(cp.x - cx, cp.y, cp.z - cz) - 500);
       if (d > MID) continue;
-      sph.center.set(cx, 60, cz); sph.radius = 800; const vis = frustum.intersectsSphere(sph); sph.radius=1150;const bVis=frustum.intersectsSphere(sph); sph.radius = 1500; const nearVis = vis || frustum.intersectsSphere(sph);
+      const [midY,yRadius]=this.terrainRange(tx,ty,1000);sph.center.set(cx,midY,cz); sph.radius=Math.hypot(800,yRadius); const vis=frustum.intersectsSphere(sph); sph.radius=Math.hypot(1150,yRadius+120);const bVis=frustum.intersectsSphere(sph); sph.radius=Math.hypot(1500,yRadius+120); const nearVis = vis || frustum.intersectsSphere(sph);
       if (!nearVis) continue;
       const pk = `${Math.floor(tx / 4)}_${Math.floor(ty / 4)}`, bit = 2 ** ((((ty % 4) + 4) % 4) * 4 + (((tx % 4) + 4) % 4)), pri = d + (vis ? 0 : 1e5);
       if (d < NEAR_G) { const g = this.get('g', tx, ty); if (g) { this.want(g, pri); if (g.state === 2) { if (vis) { this.show(g, true); if(g.traffic?.length)this.trafficTiles.push({cx:g.cx,cz:g.cz,lanes:g.traffic}); if ((g as any).wet) water = true; gmask.set(pk, (gmask.get(pk) ?? 0) + bit); } } else if (vis) miss++; } }
@@ -159,7 +171,7 @@ export class City {
       if (d < TREE && this.showTrees) { const t = this.get('t', tx, ty); this.want(t, pri + 400); if (t?.state === 2) for (const o of t.objs) { if (o.userData.lamp) { o.visible = vis && U.uLamps.value > 0.02; if (U.uLamps.value > 0.02) this.lights.push(o); } else { o.visible = vis; const g = (o as THREE.Mesh).geometry as THREE.InstancedBufferGeometry, src = this.treeGeo[d < TREE1 ? 0 : 1].getAttribute('position'); if (g.getAttribute('position') !== src) g.setAttribute('position', src); const k = Math.min(1, Math.max(0.22, 1.25 - d / TREE)); g.instanceCount = Math.round(o.userData.n * k * (0.4 + 0.6 * Math.min(1, q))); if (d < TREE * 0.6) this.casters.push(o); } } }
     }
     for (const kind of ['f', 'l'] as const) for (const k of this.have[kind] ?? []) {
-      const [tx, ty] = k.split('_').map(Number), cx = tx * 4000 + 2000, cz = -(ty * 4000 + 2000); sph.center.set(cx, 60, cz); sph.radius = kind==='l'?3800:3000;
+      const [tx, ty] = k.split('_').map(Number), cx = tx * 4000 + 2000, cz = -(ty * 4000 + 2000); const [midY,yRadius]=this.terrainRange(tx,ty,4000);sph.center.set(cx,midY,cz); sph.radius=Math.hypot(kind==='l'?3800:3000,yRadius+120);
       const full = (kind === 'f' ? gmask : bmask).get(k) ?? 0; if (!frustum.intersectsSphere(sph)) continue;
       const d = Math.hypot(cp.x - cx, cp.y, cp.z - cz), t = this.get(kind, tx, ty)!; this.want(t, d * 0.5 + (kind === 'l' ? 3000 : 0)); (t as any).gmask = (t as any).bmask = full;
       if (t.state === 2 && full < 65535) { for (const o of t.objs) { o.visible = true; if (kind === 'l' && d < MID * 1.6) this.casters.push(o); } } else if (t.state !== 2) miss++;
@@ -222,3 +234,4 @@ export class City {
   }
   stats() { let n = 0, b = 0; for (const t of this.tiles.values()) if (t.state === 2) { n++; b += t.bytes; } return { tiles: n, mb: Math.round(b / 1e6), queue: this.queue.length, pending: this.pending }; }
 }
+

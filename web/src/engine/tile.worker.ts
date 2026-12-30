@@ -1,6 +1,6 @@
 /** Fetches, decodes and repairs near-ground tiles off the main thread. */
 import { decodeTile } from './codec.ts';
-import {LandSurface,neededNeighbours,repairRoads,type SurfacePart} from './road-mesh.ts';
+import {LandSurface,neededNeighbours,repairRoads,unpackLanes,type SurfacePart} from './road-mesh.ts';
 const post = postMessage as unknown as (m: unknown, t?: Transferable[]) => void;
 type Neighbour={dx:number;dz:number;url:string};
 const landCache=new Map<string,Promise<LandSurface>>();
@@ -14,7 +14,9 @@ onmessage=async(e:MessageEvent<{id:number;url:string;repair?:boolean;neighbours?
   const {id,url,repair,neighbours}=e.data;
   try{
     const {head,s}=await decode(url);
-    if(repair){
+    if(head.surfaceConforming){
+      s.traffic=unpackLanes(s.lp);delete s.lp;
+    }else if(repair){
       const own=new LandSurface(s);remember(url,Promise.resolve(own));
       const parts:SurfacePart[]=[{dx:0,dz:0,land:own}],need=neededNeighbours(s);
       // Missing neighbour data leaves the unsupported extension clipped; do not invent land.
@@ -28,3 +30,4 @@ onmessage=async(e:MessageEvent<{id:number;url:string;repair?:boolean;neighbours?
     post({id,head,s,bytes},transfers);
   }catch(err){post({id,error:String(err)});}
 };
+

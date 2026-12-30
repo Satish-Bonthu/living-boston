@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {LandSurface,repairRoads,neededNeighbours,extractLanes,LANE_STRIDE} from '../web/src/engine/road-mesh.ts';
+import {LandSurface,repairRoads,neededNeighbours,extractLanes,LANE_STRIDE,conformOverlay,packLanes,unpackLanes} from '../web/src/engine/road-mesh.ts';
 import type {Sections} from '../web/src/engine/codec.ts';
 const Q=16;
 const packed=(points:number[][])=>new Int16Array(points.flatMap(([x,y,z,s=0])=>[Math.round(x*Q),Math.round(y*Q),Math.round(z*Q),Math.round(s*4)]));
@@ -30,5 +30,33 @@ describe('terrain-conforming roads',()=>{
  it('does not generate traffic along pavements, area triangles or round caps',()=>{
    const b=strip(0,20);b.oa[0]=27;b.oa[4]=27;b.oa[8]=27;b.oa[12]=27;
    expect(extractLanes(b.op,b.oa,b.oi,null).length).toBe(0);
+ });
+});
+
+describe('offline shared ground surface',()=>{
+ it('projects landscape and roads to actual ground with a quantized stand-off',()=>{
+   const s=strip(-6,14);for(let k=0;k<s.oa.length;k+=4){s.oa[k]=1;s.oa[k+2]=0;}
+   const land=new LandSurface(base(-8,8)),r=conformOverlay([{s,dx:0,dz:0}],land,500);
+   expect(r.output).toBeGreaterThan(0);
+   for(let j=0;j<r.oi.length;j+=3){
+     const p=[r.oi[j],r.oi[j+1],r.oi[j+2]].map(k=>[r.op[k*4]/16,r.op[k*4+1]/16,r.op[k*4+2]/16]);
+     const [x,y,z]=[0,1,2].map(k=>p.reduce((v,q)=>v+q[k]/3,0));
+     expect(x).toBeLessThanOrEqual(8.0001);expect(land.height(x,z)).not.toBeNull();expect(Math.abs(y-land.height(x,z)!-.125)).toBeLessThan(.08);
+   }
+ });
+ it('rejects a wide miter spike and holds the specified road width',()=>{
+   const s=strip(-4,4);s.op[2]=-16*9;s.op[6]=16*9; // excessive source width
+   const r=conformOverlay([{s,dx:0,dz:0}],new LandSurface(base(-10,10,-15,15,()=>4)),500);
+   expect(r.oi.length).toBeGreaterThan(0);expect(Math.max(...Array.from(r.op).filter((_,i)=>i%4===2).map(v=>Math.abs(v)/16))).toBeLessThanOrEqual(3.0625);
+ });
+ it('gives the crossing overlay to the actual owner tile',()=>{
+   const s=strip(496,506),land=new LandSurface(base(-500,-490,-10,10,()=>4));
+   const r=conformOverlay([{s,dx:-1000,dz:0}],land,500);
+   expect(r.oi.length).toBeGreaterThan(0);
+   expect(Math.min(...Array.from(r.op).filter((_,i)=>i%4===0))/16).toBeGreaterThanOrEqual(-500);
+ });
+ it('round trips signed lane positions, along-station and direction',()=>{
+   const a=Float32Array.from([-499.125,4.125,499.125,498.5,4.5,-2.5,120.5,125,30,1,-1]);
+   expect(unpackLanes(packLanes(a))).toEqual(a);
  });
 });

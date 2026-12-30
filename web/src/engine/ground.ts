@@ -19,7 +19,7 @@ void main(){ vec4 A=floor(attr*255.+.5); vec4 w=modelMatrix*vec4(pos4.xyz,1.); v
 
 const FRAG = COMMON_FRAG + PLANNING_FRAG + /* glsl */ `
 varying vec3 vW; varying float vAlong; varying float vMat; varying float vW8; varying float vInfo; varying float vAcross; varying vec2 vL;
-uniform vec3 uPal[41]; uniform float uBuildingMode; uniform float uMode; uniform vec2 uFarO; uniform float uMaskLo;
+uniform vec3 uPal[41]; uniform float uBuildingMode; uniform float uMode; uniform float uStructure; uniform vec2 uFarO; uniform float uMaskLo;
 float band(float x,float c,float w,float aa){return 1.-smoothstep(w,w+max(.005,aa),abs(x-c));}
 float roadDash(float along,float period,float length,float px){
   float d=abs(fract(along/period+.5)-.5)*period,aa=clamp(px*.65,.025,period*.24);
@@ -48,7 +48,7 @@ void main(){
   float px=max(length(dFdx(vW)),length(dFdy(vW)));
   vec3 alb=uPal[m]; vec3 N=terrainN(vW.xz,2.1); float rough=noise(vW.xz*.011)*.6+noise(vW.xz*.0017)*.4; vec3 emit=vec3(0.); float road=0.;
   bool veg=(m>=1&&m<=6)||m==8||m==18||m==24||m==25;
-  if(m==21||m==38||m==20&&abs(normalize(cross(dFdx(vW),dFdy(vW))).y)<.4){ N=normalize(cross(dFdx(vW),dFdy(vW))); if(m==21) alb*=.82+.18*step(.12,fract(vW.y*.8)); }
+  if(m==21||m==38||m==20||uStructure>.5){ N=normalize(cross(dFdx(vW),dFdy(vW))); if(m==21) alb*=.82+.18*step(.12,fract(vW.y*.8)); }
   if(uStudioLook>.5){
     // The map's shapes remain readable with soft, low-contrast land-use colours.
     bool roads=(m>=28&&m<=35)||m==39;
@@ -116,14 +116,15 @@ void main(){
   gl_FragColor=vec4(fog(c,vW,cameraPosition),1.);
 }`;
 
-export function groundMaterial(mode: 'base' | 'overlay' | 'structure' | 'far' | 'faroverlay') {
-  const far = mode.startsWith('far'), ov = mode === 'overlay' || mode === 'faroverlay';
+export function groundMaterial(mode: 'base' | 'overlay' | 'structure' | 'far' | 'faroverlay' | 'farstructure') {
+  const far = mode.startsWith('far'), ov = mode === 'overlay' || mode === 'faroverlay', structure=mode.endsWith('structure');
   const m = new THREE.ShaderMaterial({
-    uniforms: { ...U, uPal: { value: col }, uMode: { value: far ? 2 : 0 }, uMaskLo: { value: 0 }, uFarO: { value: new THREE.Vector2() } },
-    vertexShader: VERT, fragmentShader: FRAG, side: mode === 'structure' || mode === 'base' || mode === 'far' ? THREE.DoubleSide : THREE.FrontSide,
+    uniforms: { ...U, uPal: { value: col }, uMode: { value: far ? 2 : 0 }, uStructure: {value:structure?1:0}, uMaskLo: { value: 0 }, uFarO: { value: new THREE.Vector2() } },
+    vertexShader: VERT, fragmentShader: FRAG, side: structure || mode === 'base' || mode === 'far' ? THREE.DoubleSide : THREE.FrontSide,
   });
   if (ov) { m.depthWrite = false; m.polygonOffset = true; m.polygonOffsetFactor = -1.5; m.polygonOffsetUnits = -6; }
-  else if (mode === 'structure') { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -1600; }
+  else if (structure) { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; }
   else { m.polygonOffset = true; m.polygonOffsetFactor = 1; m.polygonOffsetUnits = 4; }
   return m;
 }
+
