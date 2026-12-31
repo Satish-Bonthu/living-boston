@@ -9,7 +9,9 @@ import { lampMaterial, treeDepth, treeGeometry, treeMaterial, treeUniforms } fro
 
 export interface MunicipalReport {v:number;source:string;retrieved:string;baseline:string;sourceRecords:number;validPolygons:number;matched:number;tiles:number;meanIoU:number|null;withFloors:number;withYear:number;limitations:string}
 export interface MunicipalRecord {floors:number;year:number;iou:number}
+export interface PilotHeight {gx0:number;gn0:number;gw:number;gh:number;cell:number}
 export interface CityMeta {
+  terrainPilot?:PilotHeight;
   municipal?:MunicipalReport;
   lat0: number; lon0: number; tile: number; cell: number; gx0: number; gn0: number; gw: number; gh: number; built: string; v?: string;
   tiles: Record<'g' | 'f' | 'b' | 'm' | 'l' | 't', [number, number][]>; hoods: { n: string; x: number; y: number; a: number; r: [number, number][] }[]; styles: string[]; buildingUse?:boolean; buildingOwner?:boolean;
@@ -38,7 +40,7 @@ function geom(p: Int16Array | Float32Array, a: Uint8Array, i: Uint16Array | Uint
 /** Streams and level-of-details the baked city. */
 export class City {
   group = new THREE.Group();
-  heightData!: Float32Array; meta!: CityMeta; version = '';
+  heightData!: Float32Array; private pilotHeight?:Float32Array; meta!: CityMeta; version = '';
   private have: Record<string, Set<string>> = {};
   private terrainBounds=new Map<string,[number,number]>();
   private terrainRange(x:number,y:number,size:number):[number,number]{
@@ -71,6 +73,16 @@ export class City {
     for (let r = 0; r < m.gh; r++) for (let c = 0; c < m.gw; c++) { const v = h[r * m.gw + c] / 16; this.heightData[r * m.gw + c] = v; tex[(m.gh - 1 - r) * m.gw + c] = THREE.DataUtils.toHalfFloat(v); }
     const t = new THREE.DataTexture(tex, m.gw, m.gh, THREE.RedFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
     U.uHeight.value = t; const z0 = -(m.gn0 + (m.gh - 1) * m.cell); U.uHeightBox.value.set(m.gx0 - m.cell / 2, z0 - m.cell / 2, m.gw * m.cell, m.gh * m.cell);
+    if(m.terrainPilot){
+      const p=m.terrainPilot, response=await fetch('/city/pilot-height.bin?v='+this.version);
+      if(!response.ok)throw new Error('Missing terrain pilot height field');
+      const h=decodeHeight(await response.arrayBuffer(),p.gw,p.gh);
+      this.pilotHeight=Float32Array.from(h,v=>v/16);
+      const pixels=new Uint16Array(h.length);
+      for(let r=0;r<p.gh;r++)for(let c=0;c<p.gw;c++)pixels[(p.gh-1-r)*p.gw+c]=THREE.DataUtils.toHalfFloat(h[r*p.gw+c]/16);
+      const pt=new THREE.DataTexture(pixels,p.gw,p.gh,THREE.RedFormat,THREE.HalfFloatType);pt.minFilter=pt.magFilter=THREE.LinearFilter;pt.needsUpdate=true;
+      U.uPilotHeight.value=pt;U.uPilotHeightBox.value.set(p.gx0-p.cell/2,-(p.gn0+(p.gh-1)*p.cell)-p.cell/2,p.gw*p.cell,p.gh*p.cell);U.uPilotHeightOn.value=1;
+    }
     try {
       const b = await (await fetch('/city/shore.bin?v=' + this.version)).arrayBuffer(), dv = new Float32Array(b, 0, 6), [x, z, w, hh, nw, nh] = dv; this.shoreData = new Uint8Array(b, 24); this.shoreBox = [x, z, w, hh, nw, nh];
       const st = new THREE.DataTexture(new Uint8Array(b, 24), nw, nh, THREE.RedFormat); st.minFilter = st.magFilter = THREE.LinearFilter; st.wrapS = st.wrapT = THREE.ClampToEdgeWrapping; st.needsUpdate = true;
@@ -80,7 +92,8 @@ export class City {
     this.sea = new THREE.Mesh(sg, this.mats.sea); this.sea.frustumCulled = false; this.sea.renderOrder = 9; /* after the land, so hidden water costs nothing */ this.group.add(this.sea);
   }
   height(x: number, z: number): number {
-    const m = this.meta, fx = Math.min(Math.max((x - m.gx0) / m.cell, 0), m.gw - 1.001), fn = Math.min(Math.max((-z - m.gn0) / m.cell, 0), m.gh - 1.001), i = fx | 0, j = fn | 0, a = fx - i, b = fn - j, H = this.heightData, o = j * m.gw + i;
+    const p=this.meta.terrainPilot, pilot=p&&this.pilotHeight&&x>=p.gx0&&x<=p.gx0+(p.gw-1)*p.cell&&-z>=p.gn0&&-z<=p.gn0+(p.gh-1)*p.cell;
+    const m = pilot?p!:this.meta, fx = Math.min(Math.max((x - m.gx0) / m.cell, 0), m.gw - 1.001), fn = Math.min(Math.max((-z - m.gn0) / m.cell, 0), m.gh - 1.001), i = fx | 0, j = fn | 0, a = fx - i, b = fn - j, H = pilot?this.pilotHeight!:this.heightData, o = j * m.gw + i;
     return (H[o] * (1 - a) + H[o + 1] * a) * (1 - b) + (H[o + m.gw] * (1 - a) + H[o + m.gw + 1] * a) * b;
   }
   waterInView = true; private shoreData: Uint8Array | null = null; private shoreBox = [0, 0, 1, 1, 1, 1]; private ray = new THREE.Raycaster();

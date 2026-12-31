@@ -72,3 +72,18 @@ The organisations in charge of the Copernicus programme by law or by delegation 
 [Copernicus WorldDEM-30 licence](https://docs.sentinel-hub.com/api/latest/static/files/data/dem/resources/license/License-COPDEM-30.pdf).
 GLO-30 is an edited surface model, smoothed as an approximation of bare-earth
 elevation. No municipal LiDAR or surveyed pier heights were used.
+
+## Phase 8.5 — national terrain pilot
+
+Natural Science Institute of Iceland (Náttúrufræðistofnun), ÍslandsDEM
+elevation data, CC BY 4.0 ([open data](https://www.natt.is/en/resources/open-data/data-download)).
+Source service: https://gis.natt.is/gisdata/public/cesium_terrain_2m .
+The pilot samples the publicly served adaptive quantized-mesh derivative
+at 2 m spacing. It is not the raw 2 m raster or a surveyed bare-earth DTM.
+Downloaded 31 December 2026. The tile URLs, hashes and coverage appear in
+`terrain-pilot-source.json`. Processed by footprint masking, bounded
+surface-object filtering, terrain interpolation, and triangulation.
+Outside the downtown pilot the previous terrain source still applies.
+No municipal contour geometries are included; municipal contours were used
+only for a non-distributive numerical comparison. Independently surveyed
+quay, bridge, shoreline, and building heights are not established.

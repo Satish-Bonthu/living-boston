@@ -419,3 +419,10 @@ python tools/municipal/physics_grids.py path/to/new/city
 The official [LUKR information page](https://reykjavik.is/en/geospatial-information)
 also describes login-protected downloadable data and separately available
 3D models. No protected data or surveyed roof model is included here.
+
+### Phase 8.5 — national high-resolution terrain pilot
+
+See [implementation, source attribution, reproduction and independent audit](../../docs/phase-8-5-terrain-pilot.md).
+This is a 2 × 2 km downtown experiment, not a surveyed city-wide ground
+replacement. Install the separately supplied complete archive in a new
+folder and preserve Phase 8.

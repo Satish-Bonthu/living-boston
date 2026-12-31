@@ -2,10 +2,10 @@
 No CFD is computed here: output is geometry/terrain input to existing solvers."""
 import argparse, gzip, hashlib, json, pathlib
 import numpy as np
-from upgrade import decode
+from surface_decode import decode
 
-def ground_grid(city,meta,x,z):
-    raw=gzip.open(city/'height.bin.gz','rb').read()
+def _ground_grid(city,meta,x,z,filename):
+    raw=gzip.open(city/filename,'rb').read()
     if raw[:4]!=b'LBH2': raise ValueError('Expected LBH2 height grid')
     w,h=meta['gw'],meta['gh']; n=w*h
     a=np.frombuffer(raw,dtype='u1',offset=4,count=2*n).reshape(2,n).astype('u2')
@@ -15,6 +15,16 @@ def ground_grid(city,meta,x,z):
     fx=np.clip((x-meta['gx0'])/meta['cell'],0,w-1.001); fn=np.clip((-z-meta['gn0'])/meta['cell'],0,h-1.001)
     i,j=fx.astype(int),fn.astype(int);a,b=fx-i,fn-j
     return (H[j,i]*(1-a)+H[j,i+1]*a)*(1-b)+(H[j+1,i]*(1-a)+H[j+1,i+1]*a)*b
+
+def ground_grid(city,meta,x,z):
+    base=_ground_grid(city,meta,x,z,'height.bin.gz')
+    p=meta.get('terrainPilot')
+    if p:
+        inside=(x>=p['gx0'])&(x<=p['gx0']+(p['gw']-1)*p['cell'])&(-z>=p['gn0'])&(-z<=p['gn0']+(p['gh']-1)*p['cell'])
+        if inside.any():
+            h=_ground_grid(city,p,x,z,'pilot-height.bin.gz')
+            base=np.where(inside,h,base)
+    return base
 
 def roof_triangles(city,meta,d):
     x0,z0,n,step=d['x0'],d['z0'],d['n'],d['step']
