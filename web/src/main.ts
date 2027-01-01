@@ -30,6 +30,10 @@ const SQUARES = CITY.labels?.squares ? new RegExp(CITY.labels.squares) : null;
 const boot = document.querySelector('.boot') as HTMLElement, ink = boot.querySelector('.ink') as SVGPathElement;
 const prog = (s: string, k: number) => { boot.querySelector('p')!.textContent = s; ink.style.strokeDashoffset = String(1 - Math.min(1, k)); };
 prog('Laying out the streets', 0.06);
+if(EDGE_PREVIEW)boot.style.transitionDuration='450ms';
+// Keep metadata and transit overlays off the hosted city's initial terrain/tile critical path.
+const afterReveal:(()=>void)[]=[];
+function afterOpening(fn:()=>void){if(EDGE_PREVIEW)afterReveal.push(fn);else fn();}
 /** Shown when the city cannot run here: the film, and a way to try anyway. */
 function fallback(why: string, retry: boolean): never {
   const f = h('div', { class: 'fall' }, h('video', { src: '/media/preview.mp4', poster: '/media/poster.jpg', autoplay: true, muted: true, loop: true, playsInline: true }), h('div', {}, h('h1', {}, CITY.title), h('p', {}, why), retry ? h('button', { onclick: () => { try { sessionStorage.setItem('lb.force', '1'); sessionStorage.removeItem('lb.lost'); } catch { /* ignore */ } location.reload(); } }, 'Try it anyway') : null));
@@ -45,7 +49,7 @@ en.setAppearance(CITY.northernExperiences&&pref('appearance','model')==='model'?
 // first view: the city's own choice, with a wider one for a phone if it gives one
 const OPENING = isPhone() ? CITY.view.openPhone ?? CITY.view.open : CITY.view.open, OPEN_FROM = { dist: OPENING.dist * 1.22, az: OPENING.az - 16, tilt: OPENING.tilt + 5 };
 // shareable camera in the URL hash
-const hash = /^#([-\d.]+),([-\d.]+),([\d.]+),([-\d.]+),([\d.]+)/.exec(location.hash); en.rig.snap(hash ? { x: +hash[1], z: +hash[2], dist: +hash[3], az: +hash[4], tilt: +hash[5] } : { ...OPENING, ...OPEN_FROM });
+const hash = /^#([-\d.]+),([-\d.]+),([\d.]+),([-\d.]+),([\d.]+)/.exec(location.hash); en.rig.snap(hash ? { x: +hash[1], z: +hash[2], dist: +hash[3], az: +hash[4], tilt: +hash[5] } : EDGE_PREVIEW ? OPENING : { ...OPENING, ...OPEN_FROM });
 try { await en.city.init((s) => prog(s === 'terrain' ? 'Raising the land' : s, 0.3)); } catch (e) { prog('The city files could not be loaded. Retrying shortly.', 0.06); setTimeout(() => location.reload(), 12000); throw e; }
 prog(EDGE_PREVIEW ? 'Building the city' : 'Finding everyone', 0.5);
 const live = new Live(EDGE_PREVIEW), fleet = new Fleet(en), world = new World(en, live, fleet), weather = new Weather(en), labels = new Labels(en), clock = new Clock(live, fleet, world); world.time = () => clock.now();
@@ -56,11 +60,11 @@ const radar = () => { weather.cloudsOn = layer('clouds').on; const on = layer('r
 // neighbourhood outline
 const hoodLine = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xe9c98c, transparent: true, opacity: 0.9, depthTest: false })); hoodLine.renderOrder = 46; hoodLine.frustumCulled = false; hoodLine.visible = false; en.scene.add(hoodLine);
 const drawHood = (r: [number, number][] | null) => { hoodLine.visible = !!r; if (!r) return; const P: number[] = []; for (let i = 0; i + 1 < r.length; i++) { const n = Math.max(1, Math.ceil(Math.hypot(r[i + 1][0] - r[i][0], r[i + 1][1] - r[i][1]) / 40)); for (let k = 0; k < n; k++) for (const f of [k / n, (k + 1) / n]) { const x = r[i][0] + (r[i + 1][0] - r[i][0]) * f, z = -(r[i][1] + (r[i + 1][1] - r[i][1]) * f); P.push(x, en.city.height(x, z) + 3, z); } } hoodLine.geometry.dispose(); hoodLine.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); };
-const future = new Future(en.scene); void future.load().then((any) => { if (any && app.wantsFuture()) void future.show(true); });
-const tours = new Tours(en.scene, (x, z) => en.city.height(x, z)); void tours.load();
-const past = new PastMaps(en.scene, (x, z) => en.city.height(x, z), () => ({ x: en.rig.pose.x, z: en.rig.pose.z, mpp: en.mpp })); void past.load(); setInterval(() => { if (past.current) past.update(); }, 400);
-const overlays = new Overlays(en.scene, (x, z) => en.city.height(x, z)); void overlays.load().then((any) => { if (any) overlays.sync(); });
-const app = new App(en, live, fleet, world, clock, { radar, drawHood, plain: (v) => (U.uPlain.value = v ? 1 : 0), overlays: () => overlays.sync(), past, future, tours }); const north = CITY.northernExperiences ? new NorthernExperiences(en,clock,app) : null; const buildingLens=CITY.northernExperiences?new BuildingLens(en,app):null;const physicsLab=CITY.northernExperiences?new PhysicsLab(en,app,clock):null; const planningStudio=CITY.id==='reykjavik'?new PlanningStudio(en,app,buildingLens,physicsLab):null; app.learnYears(); app.hoods = en.city.meta.hoods; app.labelsOn = () => labels.on; app.setLabels = (v) => { labels.on = v; try { localStorage.setItem('lb.labels', JSON.stringify(v)); } catch { /* ignore */ } };
+const future = new Future(en.scene); afterOpening(()=>{void future.load().then((any) => { if (any && app.wantsFuture()) void future.show(true); });});
+const tours = new Tours(en.scene, (x, z) => en.city.height(x, z)); afterOpening(()=>{void tours.load();});
+const past = new PastMaps(en.scene, (x, z) => en.city.height(x, z), () => ({ x: en.rig.pose.x, z: en.rig.pose.z, mpp: en.mpp })); afterOpening(()=>{void past.load();}); setInterval(() => { if (past.current) past.update(); }, 400);
+const overlays = new Overlays(en.scene, (x, z) => en.city.height(x, z)); afterOpening(()=>{void overlays.load().then((any) => { if (any) overlays.sync(); });});
+const app = new App(en, live, fleet, world, clock, { radar, drawHood, plain: (v) => (U.uPlain.value = v ? 1 : 0), overlays: () => overlays.sync(), past, future, tours }); const north = CITY.northernExperiences ? new NorthernExperiences(en,clock,app) : null; const buildingLens=CITY.northernExperiences?new BuildingLens(en,app):null;const physicsLab=CITY.northernExperiences?new PhysicsLab(en,app,clock):null; const planningStudio=CITY.id==='reykjavik'?new PlanningStudio(en,app,buildingLens,physicsLab):null; afterOpening(()=>app.learnYears()); app.hoods = en.city.meta.hoods; app.labelsOn = () => labels.on; app.setLabels = (v) => { labels.on = v; try { localStorage.setItem('lb.labels', JSON.stringify(v)); } catch { /* ignore */ } };
 if(!EDGE_PREVIEW)fetch('/api/sources', { priority: 'low' }).then((r) => r.json()).then((l) => app.setNames(l)).catch(() => {});
 fetch('/city/places.json?v=' + en.city.version, { priority: 'low' }).then((r) => r.json()).then((d) => {
   const L: Place[] = [], K: Record<string, string> = { museum: 'Museum', attraction: 'Attraction', theatre: 'Theater', library: 'Library', university: 'University', college: 'College', hospital: 'Hospital', stadium: 'Stadium', park: 'Park', station: 'Station', lighthouse: 'Lighthouse', peak: 'Hill', bay: 'Water', monument: 'Monument', memorial: 'Memorial', fort: 'Fort', aerodrome: 'Airport', terminal: 'Airport terminal', place_of_worship: 'Place of worship', hotel: 'Hotel', artwork: 'Public art', townhall: 'City or town hall', courthouse: 'Courthouse' };
@@ -73,7 +77,7 @@ fetch('/city/places.json?v=' + en.city.version, { priority: 'low' }).then((r) =>
 }).catch(() => {});
 live.onEntity.push((e) => { if (clock.isLive) fleet.set(e); }); live.onDrop.push((id) => { if (clock.isLive) fleet.drop(id); }); live.onEnv.push((k) => { if (k === 'radar') radar(); });
 fleet.show = (t) => { const l = layerOfEntity(t.e); return !l || l.on || t.e.id === fleet.selected; };
-live.start(); void fleet.load().catch(() => {});
+live.start(); afterOpening(()=>{void fleet.load().catch(() => {});});
 
 // -------------------------------------------------------------- the world follows the data
 const S = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }; const cur = { snow: 0, wet: 0, cloud: 0.3, precip: 0, snowf: 0, vis: 16000 };
@@ -90,9 +94,15 @@ en.onFrame.push((dt, now) => { clock.tick(dt); sky(dt); fleet.update(now, dt, li
 // Dismissing the loading screen and landing the opening view are one step. When tiles are slow, the 15 s
 // fallback used to drop the screen alone, leaving the camera at its pulled-back start and the welcome unshown.
 function openUp(flySeconds: number) {
-  boot.classList.add('out'); setTimeout(() => boot.remove(), 1400);
-  if (!hash) en.rig.flyTo(OPENING, flySeconds);
-  setTimeout(() => app.welcome(), hash ? 2500 : 5200);
+  const stats=en.city.stats();
+  en.city.startup.firstRevealMs=performance.now();
+  en.city.startup.firstRevealTiles=stats.tiles;
+  en.city.startup.firstRevealPending=stats.pending;
+  boot.classList.add('out'); setTimeout(() => boot.remove(), EDGE_PREVIEW?500:1400);
+  if (!hash&&!EDGE_PREVIEW) en.rig.flyTo(OPENING, flySeconds);
+  // Give the first visible frame priority; optional requests begin immediately afterwards.
+  if(EDGE_PREVIEW)setTimeout(()=>{for(const fn of afterReveal.splice(0))fn();},500);
+  setTimeout(() => app.welcome(), EDGE_PREVIEW?800:hash?2500:5200);
 }
 setTimeout(() => { if (!boot.classList.contains('out')) openUp(2.5); }, 15000);
 

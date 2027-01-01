@@ -57,7 +57,14 @@ test('fail closed without secret and protect every path without authentication',
 });
 
 test('authenticated assets and explicit unavailable live feeds',async()=>{
-  assert.equal(await (await hit(env,'/')).text(),'static HTML');
+  const html=await hit(env,'/');
+  assert.equal(await html.text(),'static HTML');
+  assert.match(html.headers.get('cache-control'),/no-store/);
+  const hashed=await hit(env,'/assets/index-DWVCh3BA.js');
+  assert.equal(hashed.headers.get('cache-control'),'private, max-age=86400, immutable');
+  assert.match(hashed.headers.get('vary'),/Authorization/i);
+  assert.match((await hit(env,'/assets/app.js')).headers.get('cache-control'),/no-store/);
+  assert.equal((await worker.fetch(request('/assets/index-DWVCh3BA.js'),env)).status,401);
   assert.deepEqual(await (await hit(env,'/api/capabilities')).json(),{mode:'private-preview',live:false,history:false,city:VERSION});
   assert.equal((await hit(env,'/api/live')).status,503);
   assert.equal((await hit(env,'/api/health')).status,200);
@@ -70,6 +77,7 @@ test('stream a single pinned, compressed tile, never the full archive',async()=>
   assert.equal(tile.status,200);
   assert.equal(tile.headers.get('content-encoding'),'gzip');
   assert.match(tile.headers.get('cache-control'),/private/);
+  assert.match(tile.headers.get('vary'),/Authorization/i);
   const raw=Buffer.from(await tile.arrayBuffer());
   assert.equal(raw.length,index.files[key].length);
   assert.equal(gunzipSync(raw).subarray(0,4).toString(),'LBT2');

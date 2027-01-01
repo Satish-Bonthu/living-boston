@@ -5,6 +5,7 @@ import { groundMaterial } from './ground.ts';
 import { buildingMaterial, depthMaterial, buildingDepthFar } from './buildings.ts';
 import { waterMaterial, shore } from './water.ts';
 import { decodeHeight, type Sections } from './codec.ts';
+import { loadTerrainBuffers, newStartupTimings } from './startup.ts';
 import { lampMaterial, treeDepth, treeGeometry, treeMaterial, treeUniforms } from './trees.ts';
 
 export interface MunicipalReport {v:number;source:string;retrieved:string;baseline:string;sourceRecords:number;validPolygons:number;matched:number;tiles:number;meanIoU:number|null;withFloors:number;withYear:number;limitations:string}
@@ -40,6 +41,7 @@ function geom(p: Int16Array | Float32Array, a: Uint8Array, i: Uint16Array | Uint
 /** Streams and level-of-details the baked city. */
 export class City {
   group = new THREE.Group();
+  readonly startup=newStartupTimings();
   heightData!: Float32Array; private pilotHeight?:Float32Array; meta!: CityMeta; version = '';
   private have: Record<string, Set<string>> = {};
   private terrainBounds=new Map<string,[number,number]>();
@@ -65,18 +67,24 @@ export class City {
     return new Promise((ok, no) => { const id = ++this.jid; this.jobs.set(id, { ok, no }); const repair=CITY.id==='reykjavik'&&t.kind==='g',neighbours:{dx:number;dz:number;url:string}[]=[];if(repair)for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){if(!dx&&!dz)continue;const x=t.tx+dx,y=t.ty-dz;if(this.have.g?.has(x+'_'+y))neighbours.push({dx,dz,url:new URL('/city/g/'+x+'_'+y+'.bin?v='+this.version,location.href).href});}this.workers[id % this.workers.length].postMessage({ id, url: new URL(url, location.href).href,repair,neighbours }); });
   }
   async init(onProgress: (s: string) => void) {
-    this.meta = await (await fetch('/city/meta.json', { cache: 'no-cache' })).json(); this.version = this.meta.v ?? this.meta.built;
+    const start=performance.now(), manifest=await fetch('/city/meta.json');
+    if(!manifest.ok)throw new Error('City manifest unavailable (HTTP '+manifest.status+')');
+    this.meta=await manifest.json(); this.version=this.meta.v??this.meta.built;
+    this.startup.manifestMs=performance.now()-start;
     for (const [k, v] of Object.entries(this.meta.tiles)) this.have[k] = new Set(v.map(([x, y]) => `${x}_${y}`));
     onProgress('terrain');
-    const m = this.meta, h = decodeHeight(await (await fetch('/city/height.bin?v=' + this.version)).arrayBuffer(), m.gw, m.gh);
+    const m=this.meta, transferStart=performance.now();
+    const buffers=await loadTerrainBuffers(this.version,!!m.terrainPilot);
+    this.startup.terrainTransferMs=performance.now()-transferStart;
+    const prepareStart=performance.now(),h=decodeHeight(buffers.height,m.gw,m.gh);
     this.heightData = new Float32Array(h.length); const tex = new Uint16Array(m.gw * m.gh);
     for (let r = 0; r < m.gh; r++) for (let c = 0; c < m.gw; c++) { const v = h[r * m.gw + c] / 16; this.heightData[r * m.gw + c] = v; tex[(m.gh - 1 - r) * m.gw + c] = THREE.DataUtils.toHalfFloat(v); }
     const t = new THREE.DataTexture(tex, m.gw, m.gh, THREE.RedFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
     U.uHeight.value = t; const z0 = -(m.gn0 + (m.gh - 1) * m.cell); U.uHeightBox.value.set(m.gx0 - m.cell / 2, z0 - m.cell / 2, m.gw * m.cell, m.gh * m.cell);
     if(m.terrainPilot){
-      const p=m.terrainPilot, response=await fetch('/city/pilot-height.bin?v='+this.version);
-      if(!response.ok)throw new Error('Missing terrain pilot height field');
-      const h=decodeHeight(await response.arrayBuffer(),p.gw,p.gh);
+      const p=m.terrainPilot;
+      if(!buffers.pilot)throw new Error('Missing terrain pilot height field');
+      const h=decodeHeight(buffers.pilot,p.gw,p.gh);
       this.pilotHeight=Float32Array.from(h,v=>v/16);
       const pixels=new Uint16Array(h.length);
       for(let r=0;r<p.gh;r++)for(let c=0;c<p.gw;c++)pixels[(p.gh-1-r)*p.gw+c]=THREE.DataUtils.toHalfFloat(h[r*p.gw+c]/16);
@@ -84,12 +92,14 @@ export class City {
       U.uPilotHeight.value=pt;U.uPilotHeightBox.value.set(p.gx0-p.cell/2,-(p.gn0+(p.gh-1)*p.cell)-p.cell/2,p.gw*p.cell,p.gh*p.cell);U.uPilotHeightOn.value=1;
     }
     try {
-      const b = await (await fetch('/city/shore.bin?v=' + this.version)).arrayBuffer(), dv = new Float32Array(b, 0, 6), [x, z, w, hh, nw, nh] = dv; this.shoreData = new Uint8Array(b, 24); this.shoreBox = [x, z, w, hh, nw, nh];
+      if(!buffers.shore)throw new Error('Shore raster unavailable');
+      const b = buffers.shore, dv = new Float32Array(b, 0, 6), [x, z, w, hh, nw, nh] = dv; this.shoreData = new Uint8Array(b, 24); this.shoreBox = [x, z, w, hh, nw, nh];
       const st = new THREE.DataTexture(new Uint8Array(b, 24), nw, nh, THREE.RedFormat); st.minFilter = st.magFilter = THREE.LinearFilter; st.wrapS = st.wrapT = THREE.ClampToEdgeWrapping; st.needsUpdate = true;
       shore.uShore.value = st; shore.uShoreBox.value.set(x, z, w, hh);
     } catch { /* sea still renders, without depth tint */ }
     const sg = new THREE.PlaneGeometry(260000, 260000, 1, 1); sg.rotateX(-Math.PI / 2); { const a = sg.getAttribute('position'), q = new Float32Array(a.count * 4); for (let i = 0; i < a.count; i++) q.set([a.getX(i), a.getY(i), a.getZ(i), 0], i * 4); sg.setAttribute('pos4', new THREE.BufferAttribute(q, 4)); }
     this.sea = new THREE.Mesh(sg, this.mats.sea); this.sea.frustumCulled = false; this.sea.renderOrder = 9; /* after the land, so hidden water costs nothing */ this.group.add(this.sea);
+    this.startup.terrainPreparationMs=performance.now()-prepareStart;
   }
   height(x: number, z: number): number {
     const p=this.meta.terrainPilot, pilot=p&&this.pilotHeight&&x>=p.gx0&&x<=p.gx0+(p.gw-1)*p.cell&&-z>=p.gn0&&-z<=p.gn0+(p.gh-1)*p.cell;
@@ -192,7 +202,7 @@ export class City {
     // Distant terrain and skyline are small. Once the first view is in, fetch all of it so no flight ever outruns the ground.
     if (this.loadedOnce && q >= 0.7 && this.queue.length === 0 && this.inflight < 3) for (const kind of ['f', 'l'] as const) { let n = 0; for (const k of this.have[kind]) { const [tx, ty] = k.split('_').map(Number), t = this.get(kind, tx, ty)!; if (t.state === 0 && n++ < 2) this.want(t, 9e5); else if (t.state !== 0) t.used = this.frame; } }
     this.waterInView = water || this.seaInView(cam);
-    this.pending = miss + this.ready.length; if (!this.loadedOnce && miss === 0 && this.frame > 5) this.loadedOnce = true;
+    this.pending = miss + this.ready.length; if (!this.loadedOnce && miss === 0 && this.frame > 5) { this.loadedOnce = true; this.startup.initialViewSettledMs=performance.now(); }
     this.pump(); if (this.frame % 120 === 0) this.evict();
     this.sea.position.set(0, U.uTide.value, 0);
     treeUniforms.uKeep.value = 1;

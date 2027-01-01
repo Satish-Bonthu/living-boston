@@ -42,7 +42,7 @@ let cached = null, inFlight = null;
 async function getIndex(bucket) {
   if(cached)return cached;
   if(!inFlight)inFlight=(async()=>{
-    const obj=await bucket.get(INDEX), archive=await bucket.head(ARCHIVE);
+    const [obj,archive]=await Promise.all([bucket.get(INDEX),bucket.head(ARCHIVE)]);
     if(!obj||!archive||archive.size!==SIZE)throw new Error('Release objects not ready');
     const data=await obj.json();
     if(data.format!==1||data.version!==VERSION||data.sha256!==SHA256||data.archiveBytes!==SIZE||!data.files||typeof data.files!=='object')throw new Error('Release index mismatch');
@@ -73,7 +73,7 @@ async function serveCity(request,url,path,env) {
   // Individual assets are private; local browser cache only. Never write private
   // responses to the shared edge cache or cache an unauthenticated response.
   const headers=new Headers({...SECURITY,'content-type':entry.type,'content-length':String(entry.length),'accept-ranges':'none'});
-  if(v===VERSION)headers.set('cache-control','private, max-age=86400, immutable');
+  if(v===VERSION){headers.set('cache-control','private, max-age=86400, immutable');headers.set('vary','Authorization');}
   if(entry.gzip)headers.set('content-encoding','gzip');
   if(request.method==='HEAD')return new Response(null,{headers});
   if(entry.length===0)return new Response(null,{headers});
@@ -99,6 +99,12 @@ export default {
     const response=await env.ASSETS.fetch(request);
     const headers=new Headers(response.headers);
     for(const [k,v] of Object.entries(SECURITY))headers.set(k,v);
+    // Only versioned Vite assets can be reused by this authenticated browser.
+    // Keep HTML, errors and mutable paths no-store; never use shared cache.
+    if(response.status===200 && /^\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2?|png|webp|svg)$/i.test(path)){
+      headers.set('cache-control','private, max-age=86400, immutable');
+      headers.append('vary','Authorization');
+    }
     return new Response(response.body,{status:response.status,headers});
   }
 };

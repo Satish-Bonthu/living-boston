@@ -52,3 +52,9 @@ On the same laptop and browser, close background tabs, plug in the laptop, and c
 
 ## Data rights
 The city archive contains source-specific attribution and licensing notes in `city/DATA_NOTICE.md`. The public open-building layer and municipal data-download/extraction service have distinct terms; do not infer redistribution rights for every source from the building layer alone. Confirm the municipal answer and any required NATT attribution before public distribution. A private preview is not a blanket exception to licensing restrictions.
+
+## Phase 9.2 initial loading
+
+The edge preview opens directly at the requested camera instead of first loading the pulled-back camera and playing a seven-second flight. The base height, national terrain pilot and optional shore raster transfer concurrently after the manifest; their geometry and height data are unchanged. Optional overlay, history-map and transit metadata starts after the first scene reveal. Only content-hashed app assets and versioned city members use a private browser cache that varies by Authorization; HTML, mutable paths and unauthorized responses remain no-store. There is no shared edge caching of private city data.
+
+Settings shows navigation-to-first-reveal time, terrain transfer time and tiles then resident; the 20-second rendering benchmark export includes these startup metrics (and the elapsed time to initial visible tile settling, when reached). These are browser-local timings, not proof of GPU throughput or a guaranteed network speedup. Run the same camera, browser and quality on a cold visit and repeat after a normal refresh.
