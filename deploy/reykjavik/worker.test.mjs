@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { open, readFile } from 'node:fs/promises';
-import worker, { VERSION, SHA256 } from './worker.mjs';
+import worker from './worker.mjs';
+const VERSION = '16ca8093d8';
+const SHA256 = '39a662faf817c14d452c5c536ee2f9cc959d24618e65d2fbfd1e9dae02cf14ae';
 
 const password = 'a-local-test-only-password-12345';
 const auth = 'Basic ' + btoa('preview:' + password);

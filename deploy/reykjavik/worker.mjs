@@ -3,8 +3,8 @@
  * through the authentication guard. No municipal data is publicly exposed.
  * The entire tar is never loaded into memory: R2 range reads stream a member.
  */
-export const VERSION = '16ca8093d8';
-export const SHA256 = '39a662faf817c14d452c5c536ee2f9cc959d24618e65d2fbfd1e9dae02cf14ae';
+const VERSION = '16ca8093d8';
+const SHA256 = '39a662faf817c14d452c5c536ee2f9cc959d24618e65d2fbfd1e9dae02cf14ae';
 const ARCHIVE = `releases/${VERSION}/city.tar`;
 const INDEX = `releases/${VERSION}/index.json`;
 const SIZE = 148725760;
