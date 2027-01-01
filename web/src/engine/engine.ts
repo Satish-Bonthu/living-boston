@@ -6,6 +6,7 @@ import { City } from './tiles.ts';
 import { CameraRig } from './camera.ts';
 import { Post } from './post.ts';
 import { depthMaterial } from './buildings.ts';
+import { RenderBenchmark } from './benchmark.ts';
 import { SETTINGS, TIERS, guessTier, type Tier } from './device.ts';
 import { treeUniforms } from './trees.ts';
 import { MODES, MODE_FADE, type ModeId, type RenderMode } from './modes.ts';
@@ -15,6 +16,7 @@ export class SoftwareOnly extends Error {}
 export type Appearance='live'|'model';
 export class Engine {
   traffic:RoadTraffic|null=null;
+  benchmark=new RenderBenchmark();
   appearance:Appearance='live';analysisLook=false;
   get studioLook(){return this.analysisLook?2:this.appearance==='model'?1:0;}
   setAppearance(look:Appearance,persist=true){this.appearance=look;if(persist)try{localStorage.setItem('lb.appearance',JSON.stringify(look));}catch{}this.syncLook();}
@@ -97,7 +99,8 @@ export class Engine {
   manual = false;
   start() {
     let last = performance.now(), acc = 0, n = 0; const loop = () => {
-      requestAnimationFrame(loop); if (document.hidden || this.manual) { last = performance.now(); acc = n = 0; return; } const now = performance.now(), raw = now - last; last = now; const dt = Math.min(0.1, raw / 1000); acc += raw; n++; if (acc > 500) { this.fps = (n * 1000) / acc; this.frameMs = acc / n; acc = 0; n = 0; this.adapt(now); } this.frame(dt, now);
+      requestAnimationFrame(loop); if (document.hidden || this.manual) { if(this.benchmark.active)this.benchmark.cancel();last = performance.now(); acc = n = 0; return; } const now = performance.now(), raw = now - last; last = now; const dt = Math.min(0.1, raw / 1000); acc += raw; n++; if (acc > 500) { this.fps = (n * 1000) / acc; this.frameMs = acc / n; acc = 0; n = 0; this.adapt(now); } this.frame(dt, now);
+      if(this.benchmark.active){const t=this.city.stats(),r=this.r.info.render;this.benchmark.sample({ms:raw,calls:r.calls,triangles:r.triangles,tiles:t.tiles,decodedMB:t.mb,pending:t.pending,width:this.post.w,height:this.post.h,tier:this.tier,scale:this.scale});}
     }; loop();
   }
   /**
