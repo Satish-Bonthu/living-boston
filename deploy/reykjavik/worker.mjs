@@ -85,7 +85,7 @@ async function serveCity(request,url,path,env) {
 export default {
   async fetch(request,env) {
     if(!env.PREVIEW_PASSWORD || env.PREVIEW_PASSWORD.length<24)return reply('Private preview not configured.',503);
-    if(!await authenticated(request,env))return reply('Private Reykjavík preview',401,{'www-authenticate':'Basic realm="Precious Reykjavík preview", charset="UTF-8"'});
+    if(!await authenticated(request,env))return reply('Private Reykjavík preview',401,{'www-authenticate':'Basic realm="Precious Reykjavik preview", charset="UTF-8"'});
     const u=new URL(request.url), path=cleanPath(u);
     if(!path)return reply('Invalid path',400);
     if(request.method!=='GET'&&request.method!=='HEAD')return reply('Method not allowed',405,{'allow':'GET, HEAD'});
