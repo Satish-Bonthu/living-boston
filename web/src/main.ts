@@ -24,7 +24,8 @@ import { toX, toZ } from '../../shared/geo.ts';
 import { h, hourIn } from './ui/dom.ts';
 import { CITY } from '../../shared/city.ts';
 declare const __CITY_EDGE_PREVIEW__: boolean;
-const EDGE_PREVIEW=__CITY_EDGE_PREVIEW__;
+declare const __CITY_LOCAL_ARCHITECTURE__: boolean;
+const EDGE_PREVIEW=__CITY_EDGE_PREVIEW__ || __CITY_LOCAL_ARCHITECTURE__;
 const SQUARES = CITY.labels?.squares ? new RegExp(CITY.labels.squares) : null;
 
 const boot = document.querySelector('.boot') as HTMLElement, ink = boot.querySelector('.ink') as SVGPathElement;
@@ -112,4 +113,5 @@ canvas.addEventListener('pointermove', (e) => { if (e.buttons || performance.now
 canvas.addEventListener('click', (e) => { if (en.rig.wasDrag) return; if(planningStudio?.onMapClick(e)||physicsLab?.onMapClick(e))return; const [x, y] = at(e), m = world.pick(x, y); if (m) { app.select({ t: m.ev ? 'event' : 'entity', id: m.id }); return; } const t = fleet.pick(x, y, en.rig.cam, canvas.clientWidth, canvas.clientHeight); if (t) { app.select({ t: 'entity', id: t.e.id }); return; } const ray = en.mpp < 5 ? en.rig.ray(e.clientX, e.clientY) : null, b = ray ? en.city.pick(ray) : null, f = ray ? future.pick(ray) : null; if (f && (!b || f.dist <= ray!.origin.distanceTo(b.point))) app.select({ t: 'building', name: f.m.n, x: (f.m.b[0] + f.m.b[2]) / 2, z: (f.m.b[1] + f.m.b[3]) / 2, top: f.m.b[5], base: f.m.b[4], kick: f.m.s ? 'Under construction' : 'Approved, not yet built', prov: future.credit ? `Form: ${future.credit}` : undefined, rec: { d: f.m.p } }); else if (b) app.select({ t: 'building', id: b.id, name: b.name, use:b.use, municipal:b.municipal, x: b.x, z: b.z, top: b.top, base: b.base }); else app.select(null); });
 canvas.addEventListener('dblclick', (e) => { const p = en.city.ground(en.rig.ray(e.clientX, e.clientY)); const [x, y] = at(e), t = fleet.pick(x, y, en.rig.cam, canvas.clientWidth, canvas.clientHeight); if (t) { app.select({ t: 'entity', id: t.e.id }); app.follow(); } else if (p) en.rig.flyTo({ x: p.x, z: p.z, dist: Math.max(400, en.rig.goal.dist * 0.5) }); });
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); try { sessionStorage.setItem('lb.lost', String(+(sess('lost') ?? 0) + 1)); sessionStorage.removeItem('lb.force'); } catch { /* ignore */ } setTimeout(() => location.reload(), 1200); });
+if(__CITY_LOCAL_ARCHITECTURE__ && !__CITY_EDGE_PREVIEW__ && ['127.0.0.1','localhost','[::1]'].includes(location.hostname)) void import('./ui/local-architecture.ts').then(({LocalArchitecture})=>new LocalArchitecture(en));
 en.start(); (window as any).lb = { e: en, U, live, fleet, world, app, clock, labels, weather, north, buildingLens, physicsLab, planningStudio };

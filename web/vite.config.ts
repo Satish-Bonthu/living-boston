@@ -14,7 +14,7 @@ const MIME: Record<string, string> = { '.jpg': 'image/jpeg', '.png': 'image/png'
 /** The city in use (CITY, boston when unset): its facts inlined for the browser, its words in the page, its own static files served and shipped. */
 const city: Plugin = {
   name: 'city',
-  config: () => ({ define: { __CITY__: JSON.stringify(CITY), __CITY_EDGE_PREVIEW__: JSON.stringify(process.env.CITY_EDGE_PREVIEW === "1") } }),
+  config: ({command}) => ({ define: { __CITY__: JSON.stringify(CITY), __CITY_EDGE_PREVIEW__: JSON.stringify(process.env.CITY_EDGE_PREVIEW === "1"), __CITY_LOCAL_ARCHITECTURE__: JSON.stringify(command==='serve' && process.env.CITY_LOCAL_ARCHITECTURE==='1' && process.env.CITY_EDGE_PREVIEW!=='1' && CITY.id==='reykjavik') } }),
   transformIndexHtml(html) {
     const boot = existsSync(join(cityDir, 'boot.svg')) ? readFileSync(join(cityDir, 'boot.svg'), 'utf8').trim() : BOOT;
     // what search engines and link previews read: the site and who made it, as schema.org data (%PUBLIC_URL% is filled in by the server)
@@ -47,6 +47,6 @@ export default defineConfig({
   root,
   publicDir: join(root, 'static'),
   build: { outDir: out, emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 1200 },
-  server: { port: 5173, host: true, proxy: { '/api': 'http://localhost:8787' } },
+  server: { port: 5173, host: process.env.CITY_LOCAL_ARCHITECTURE==='1'?'127.0.0.1':true, proxy: { '/api': 'http://localhost:8787' } },
   plugins: [city],
 });

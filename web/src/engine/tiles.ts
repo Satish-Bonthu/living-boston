@@ -233,6 +233,11 @@ export class City {
       if ((t as any).bmesh === m) m.geometry.setAttribute('yr4', once(new THREE.BufferAttribute(a, 4, true)));
     } catch { (t as any).dated = false; }
   }
+  /** Local alignment lab: only a loaded, currently visible full-detail near building tile is eligible. */
+  localArchitectureMesh(id:string):THREE.Mesh|null {
+    const m=/^(b-?\d+_-?\d+):\d+$/.exec(id);if(!m)return null;const t=this.tiles.get(m[1]);
+    const o=t?.state===2?(t as any).bmesh as THREE.Mesh|undefined:undefined;return o?.visible?o:null;
+  }
   pick(ray: THREE.Ray): { id: string; name: string; x: number; z: number; base: number; top: number; box: [number, number, number, number]; point: THREE.Vector3; use?:number; municipal?:MunicipalRecord } | null {
     // A few models are whole complexes or bridges, with boxes hundreds of metres wide that a ray enters long before it
     // reaches anything. One of those is only the answer when no ordinary building is hit.
