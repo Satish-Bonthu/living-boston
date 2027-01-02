@@ -1,6 +1,8 @@
 /** Local-only model preflight and deterministic selection of a single baked building. */
 export const MAX_MODEL_BYTES=30*1024*1024;
 export const MAX_TRIANGLES=200_000;
+// A facade may have many small photo textures; decoded-pixel and byte budgets remain unchanged.
+export const MAX_IMAGES=48;
 const JSON_CHUNK=0x4e4f534a, BIN_CHUNK=0x004e4942;
 const supported=new Set(['KHR_materials_unlit','KHR_materials_clearcoat','KHR_materials_ior','KHR_materials_transmission','KHR_materials_specular','KHR_materials_sheen','KHR_materials_emissive_strength','KHR_texture_transform','KHR_mesh_quantization','KHR_materials_volume','KHR_materials_iridescence','KHR_materials_anisotropy','KHR_materials_dispersion','KHR_materials_diffuse_transmission','KHR_materials_pbrSpecularGlossiness']);
 /** Disallow all URI dependencies, including URL-bearing extension fields. Never resolve a remote resource. */
@@ -16,7 +18,7 @@ export function inspectGLB(buffer:ArrayBuffer):{triangles:number;images:number}{
   for(const e of [...(json.extensionsUsed??[]),...(json.extensionsRequired??[])])if(!supported.has(e))throw Error('Unsupported extension '+e+'; export a plain GLB without external decoders.');
   if(json.animations?.length||json.skins?.length)throw Error('Static architectural meshes only.');
   const accessors=json.accessors??[],views=json.bufferViews??[],images=json.images??[];
-  if(!Array.isArray(accessors)||!Array.isArray(views)||!Array.isArray(images)||images.length>24||accessors.length>3000||views.length>3000)throw Error('Model resource limit exceeded.');
+  if(!Array.isArray(accessors)||!Array.isArray(views)||!Array.isArray(images)||images.length>MAX_IMAGES||accessors.length>3000||views.length>3000)throw Error('Model resource limit exceeded.');
   for(const v of views){const offset=v.byteOffset??0;if(v.buffer!==0||!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(v.byteLength)||v.byteLength<0||offset+v.byteLength>json.buffers[0].byteLength)throw Error('Invalid binary resource range.');}
   for(const i of images)if(!Number.isSafeInteger(i.bufferView)||!views[i.bufferView]||!['image/png','image/jpeg','image/webp'].includes(i.mimeType))throw Error('Images must be embedded PNG, JPEG or WebP.');
   for(const a of accessors)if(!Number.isSafeInteger(a.count)||a.count<0||a.count>1_000_000||a.sparse)throw Error('Unsupported or excessive accessor.');
